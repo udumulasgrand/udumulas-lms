@@ -1,0 +1,47 @@
+name: 🚀 Continuous Deployment to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: 🚢 Deploy to EC2
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout Code
+        uses: actions/checkout@v4
+
+      - name: 🔑 Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
+
+      - name: 🚀 Deploy via SSH
+        run: |
+          ssh -i ~/.ssh/id_rsa ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} << 'EOF'
+            # Create app directory if it doesn't exist
+            sudo mkdir -p /opt/udumulas-lms
+            sudo chown -R $USER:$USER /opt/udumulas-lms
+            
+            cd /opt/udumulas-lms
+            
+            # If repo doesn't exist, clone it. Otherwise pull.
+            if [ ! -d ".git" ]; then
+              git clone https://github.com/rameshreddygovindu5-bit/udumulas-lms.git .
+            else
+              git pull origin main
+            fi
+            
+            # Stop existing containers
+            docker-compose down || true
+            
+            # Start containers with build
+            docker-compose up --build -d
+            
+            # Cleanup old images
+            docker image prune -f
+          EOF
