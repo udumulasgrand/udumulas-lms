@@ -1,0 +1,170 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+from typing import Optional
+from ..database import get_db
+from ..models import Room, RoomStatus, Checkin, CheckinStatus, Customer
+from ..auth import get_current_user, require_admin
+from pydantic import BaseModel
+from datetime import date
+
+router = APIRouter(prefix="/api/rooms", tags=["rooms"])
+
+
+def room_to_dict(r: Room, include_active_checkin: bool = True):
+    active_checkin = None
+    if include_active_checkin:
+        ac = next((ch for ch in r.checkins if ch.status == CheckinStatus.active), None)
+        if ac:
+            active_checkin = {
+                "checkin_id": ac.checkin_id,
+                "customer_id": ac.customer_id,
+                "customer_name": f"{ac.customer.first_name} {ac.customer.last_name}",
+                "customer_phone": ac.customer.phone,
+                "checkin_datetime": ac.checkin_datetime.isoformat(),
+                "expected_checkout": ac.expected_checkout.isoformat() if ac.expected_checkout else None,
+                "deposit_amount": float(ac.deposit_amount),
+                "members_count": ac.members_count,
+                "tariff_per_night": float(ac.tariff_per_night),
+            }
+
+    # Determine effective status
+    effective_status = r.status
+    if active_checkin and r.status == RoomStatus.occupied:
+        exp = active_checkin.get("expected_checkout")
+        if exp and exp <= date.today().isoformat():
+            effective_status = "checkout_due"
+
+    return {
+        "room_id": r.room_id,
+        "room_number": r.room_number,
+        "floor": r.floor,
+        "room_type": r.room_type,
+        "has_ac": r.has_ac,
+        "base_tariff": float(r.base_tariff),
+        "max_occupancy": r.max_occupancy,
+        "amenities": r.amenities,
+        "status": effective_status,
+        "is_active": r.is_active,
+        "description": r.description,
+        "active_checkin": active_checkin,
+    }
+
+
+@router.get("")
+def list_rooms(
+    type: Optional[str] = None,
+    status: Optional[str] = None,
+    floor: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    query = db.query(Room).filter(Room.is_active == True)
+
+    if type:
+        if type == "ac":
+            query = query.filter(Room.has_ac == True)
+        elif type == "non_ac":
+            query = query.filter(Room.has_ac == False)
+        elif type == "deluxe":
+            query = query.filter(Room.room_type == "deluxe_ac")
+        elif type == "house":
+            query = query.filter(Room.room_type == "house")
+
+    if status and status != "all":
+        if status == "checkout_due":
+            # Special: occupied rooms where expected_checkout <= today
+            today = date.today()
+            rooms = db.query(Room).filter(Room.status == RoomStatus.occupied, Room.is_active == True).all()
+            return [room_to_dict(r) for r in rooms
+                    if any(ch.status == CheckinStatus.active and ch.expected_checkout
+                           and ch.expected_checkout <= today for ch in r.checkins)]
+        else:
+            query = query.filter(Room.status == status)
+
+    if floor:
+        query = query.filter(Room.floor == floor)
+
+    rooms = query.order_by(Room.room_number).all()
+    return [room_to_dict(r) for r in rooms]
+
+
+@router.get("/available")
+def get_available_rooms(type: Optional[str] = None, db: Session = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    query = db.query(Room).filter(Room.status == RoomStatus.available, Room.is_active == True)
+    if type:
+        if type == "ac":
+            query = query.filter(Room.has_ac == True)
+        elif type == "non_ac":
+            query = query.filter(Room.has_ac == False)
+        elif type == "deluxe":
+            query = query.filter(Room.room_type == "deluxe_ac")
+    return [room_to_dict(r) for r in query.order_by(Room.room_number).all()]
+
+
+@router.get("/{room_id}")
+def get_room(room_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    room = db.query(Room).filter(Room.room_id == room_id).first()
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+    return room_to_dict(room, include_active_checkin=True)
+
+
+class RoomStatusUpdate(BaseModel):
+    status: str
+    description: Optional[str] = None
+
+
+@router.put("/{room_id}/status")
+def update_room_status(room_id: int, body: RoomStatusUpdate,
+                       db: Session = Depends(get_db), current_user=Depends(require_admin)):
+    room = db.query(Room).filter(Room.room_id == room_id).first()
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+    room.status = body.status
+    if body.description:
+        room.description = body.description
+    db.commit()
+    return {"success": True, "room_number": room.room_number, "status": room.status}
+    
+class RoomCreate(BaseModel):
+    room_number: str
+    floor: int
+    room_type: str
+    base_tariff: float
+    max_occupancy: int = 2
+    has_ac: bool = False
+    amenities: Optional[str] = None
+    description: Optional[str] = None
+
+@router.post("")
+def create_room(body: RoomCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+    existing = db.query(Room).filter(Room.room_number == body.room_number).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Room number already exists")
+    room = Room(**body.dict())
+    db.add(room)
+    db.commit()
+    db.refresh(room)
+    return room_to_dict(room)
+
+
+class RoomTariffUpdate(BaseModel):
+    base_tariff: float
+    max_occupancy: Optional[int] = None
+    amenities: Optional[str] = None
+
+
+@router.put("/{room_id}/tariff")
+def update_room_tariff(room_id: int, body: RoomTariffUpdate,
+                       db: Session = Depends(get_db), current_user=Depends(require_admin)):
+    room = db.query(Room).filter(Room.room_id == room_id).first()
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+    room.base_tariff = body.base_tariff
+    if body.max_occupancy:
+        room.max_occupancy = body.max_occupancy
+    if body.amenities is not None:
+        room.amenities = body.amenities
+    db.commit()
+    return {"success": True, "message": "Room updated"}

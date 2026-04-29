@@ -1,0 +1,197 @@
+import React, { useState, useEffect, useCallback } from 'react'
+import { roomsAPI } from '../services/api'
+import { toast } from 'react-toastify'
+import { BedDouble, Wifi, Thermometer, Tv, RefreshCw, Filter } from 'lucide-react'
+import CheckinModal from '../components/checkins/CheckinModal'
+import RoomDetailModal from '../components/rooms/RoomDetailModal'
+import { useLocation } from 'react-router-dom'
+
+const STATUS_CONFIG = {
+  available: { label: 'Available', color: 'room-available', dot: 'bg-green-500', badge: 'badge-available' },
+  occupied: { label: 'Occupied', color: 'room-occupied', dot: 'bg-red-500', badge: 'badge-occupied' },
+  checkout_due: { label: 'Checkout Due', color: 'room-checkout_due', dot: 'bg-orange-500', badge: 'badge-checkout_due' },
+  maintenance: { label: 'Maintenance', color: 'room-maintenance', dot: 'bg-gray-400', badge: 'badge-maintenance' },
+  blocked: { label: 'Blocked', color: 'room-maintenance', dot: 'bg-gray-400', badge: 'badge-maintenance' },
+}
+
+const ROOM_TYPE_ICONS = {
+  deluxe_ac: '⭐', ac: '❄️', non_ac: '🌀', house: '🏠'
+}
+
+export default function Rooms() {
+  const [rooms, setRooms] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [filter, setFilter] = useState('all')
+  const [typeFilter, setTypeFilter] = useState('all')
+  const [floorFilter, setFloorFilter] = useState('all')
+  const [checkinModal, setCheckinModal] = useState(null)  // room to checkin
+  const [detailModal, setDetailModal] = useState(null)    // occupied room
+  const location = useLocation()
+
+  const fetchRooms = useCallback(async () => {
+    try {
+      const params = {}
+      if (filter !== 'all') params.status = filter
+      if (typeFilter !== 'all') params.type = typeFilter
+      if (floorFilter !== 'all') params.floor = floorFilter
+      const res = await roomsAPI.list(params)
+      setRooms(res.data)
+    } catch {
+      toast.error('Failed to load rooms')
+    } finally {
+      setLoading(false)
+    }
+  }, [filter, typeFilter, floorFilter])
+
+  useEffect(() => {
+    // Check URL params for initial filter
+    const params = new URLSearchParams(location.search)
+    const urlFilter = params.get('filter')
+    if (urlFilter) setFilter(urlFilter)
+  }, [])
+
+  useEffect(() => { fetchRooms() }, [fetchRooms])
+
+  const handleRoomClick = (room) => {
+    setDetailModal(room)
+  }
+
+  const floors = [...new Set(rooms.map(r => r.floor))].sort()
+
+  const statCounts = rooms.reduce((acc, r) => {
+    acc[r.status] = (acc[r.status] || 0) + 1
+    return acc
+  }, {})
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-4">
+        <div>
+          <h1 className="text-2xl font-display font-bold text-navy">Room Management</h1>
+          <p className="text-gray-500 text-sm">
+            {rooms.length} rooms · {statCounts.available || 0} available · {statCounts.occupied || 0} occupied
+          </p>
+        </div>
+        <button onClick={fetchRooms} className="btn-outline flex items-center gap-2 text-sm">
+          <RefreshCw size={14} /> Refresh
+        </button>
+      </div>
+
+      {/* Legend */}
+      <div className="flex flex-wrap gap-3 text-sm">
+        {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
+          <div key={key} className="flex items-center gap-1.5">
+            <div className={`w-3 h-3 rounded-full ${cfg.dot}`} />
+            <span className="text-gray-600">{cfg.label} ({statCounts[key] || 0})</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Filters */}
+      <div className="card py-4">
+        <div className="flex flex-wrap gap-3 items-center">
+          <Filter size={16} className="text-gray-400" />
+          <div className="flex flex-wrap gap-2">
+            {['all', 'available', 'occupied', 'checkout_due', 'maintenance'].map(f => (
+              <button key={f} onClick={() => setFilter(f)}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                  filter === f ? 'bg-navy text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}>
+                {f === 'all' ? 'All' : f.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}
+              </button>
+            ))}
+          </div>
+          <div className="h-4 w-px bg-gray-300 hidden sm:block" />
+          <div className="flex flex-wrap gap-2">
+            {['all', 'deluxe', 'ac', 'non_ac', 'house'].map(t => (
+              <button key={t} onClick={() => setTypeFilter(t)}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                  typeFilter === t ? 'bg-gold text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}>
+                {t === 'all' ? 'All Types' : t.replace('_', ' ').toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Room grid by floor */}
+      {loading ? (
+        <div className="flex justify-center py-20">
+          <div className="w-10 h-10 border-4 border-navy border-t-gold rounded-full animate-spin" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {floors.map(floor => {
+            const floorRooms = rooms.filter(r => r.floor === floor)
+            if (floorRooms.length === 0) return null
+            return (
+              <div key={floor}>
+                <h2 className="font-display font-semibold text-navy mb-3 flex items-center gap-2">
+                  <span className="w-7 h-7 bg-navy text-white rounded-lg flex items-center justify-center text-sm font-bold">
+                    {floor}
+                  </span>
+                  Floor {floor}
+                  <span className="text-gray-400 text-sm font-body font-normal">({floorRooms.length} rooms)</span>
+                </h2>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3">
+                  {floorRooms.map(room => {
+                    const cfg = STATUS_CONFIG[room.status] || STATUS_CONFIG.available
+                    return (
+                      <div
+                        key={room.room_id}
+                        className={`room-card ${cfg.color}`}
+                        onClick={() => handleRoomClick(room)}
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-lg font-display font-bold text-navy">
+                            {room.room_number}
+                          </span>
+                          <span className={`w-2.5 h-2.5 rounded-full ${cfg.dot}`} />
+                        </div>
+                        <div className="text-xl mb-1">{ROOM_TYPE_ICONS[room.room_type] || '🏨'}</div>
+                        <p className="text-[10px] text-gray-500 leading-tight">
+                          {room.room_type?.replace('_', ' ').toUpperCase()}
+                        </p>
+                        <p className="text-xs font-semibold text-navy mt-1">
+                          ₹{room.base_tariff?.toLocaleString('en-IN')}
+                        </p>
+                        {room.active_checkin && (
+                          <p className="text-[10px] text-gray-500 truncate mt-1">
+                            {room.active_checkin.customer_name?.split(' ')[0]}
+                          </p>
+                        )}
+                        <div className={`mt-2 text-[10px] font-medium px-1.5 py-0.5 rounded text-center ${cfg.badge}`}>
+                          {cfg.label}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Checkin Modal */}
+      {checkinModal && (
+        <CheckinModal
+          room={checkinModal}
+          onClose={() => setCheckinModal(null)}
+          onSuccess={() => { setCheckinModal(null); fetchRooms() }}
+        />
+      )}
+
+      {/* Room Detail Modal */}
+      {detailModal && (
+        <RoomDetailModal
+          room={detailModal}
+          onClose={() => setDetailModal(null)}
+          onCheckout={() => { setDetailModal(null); fetchRooms() }}
+        />
+      )}
+    </div>
+  )
+}

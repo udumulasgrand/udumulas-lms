@@ -1,0 +1,148 @@
+/**
+ * Udumula's LMS — Unified API Client
+ */
+
+const BASE = "/api";
+
+function getToken() {
+  return localStorage.getItem("lms_token");
+}
+
+async function request(method, path, body, opts = {}) {
+  const headers = { ...opts.headers };
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const isForm = body instanceof FormData;
+  if (body && !isForm) headers["Content-Type"] = "application/json";
+
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: isForm ? body : body ? JSON.stringify(body) : undefined,
+  });
+
+  if (res.status === 401) {
+    localStorage.removeItem("lms_token");
+    localStorage.removeItem("lms_user");
+    window.location.href = "/login";
+    return;
+  }
+
+  if (opts.blob) {
+    if (!res.ok) throw new Error("Download failed");
+    return res.blob();
+  }
+
+  let data = {};
+  try { data = await res.json(); } catch {}
+
+  if (!res.ok) {
+    const msg = data?.detail || data?.message || `Error ${res.status}`;
+    const err = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+
+  return data;
+}
+
+export const api = {
+  get:      (path, opts)        => request("GET",    path, null, opts),
+  post:     (path, body, opts)  => request("POST",   path, body, opts),
+  put:      (path, body, opts)  => request("PUT",    path, body, opts),
+  patch:    (path, body, opts)  => request("PATCH",  path, body, opts),
+  del:      (path, opts)        => request("DELETE", path, null, opts),
+  postForm: (path, form)        => request("POST",   path, form, {}),
+  getBlob:  (path)              => request("GET",    path, null, { blob: true }),
+};
+
+// ── Legacy axios exports (used by CheckinModal + AuthContext) ─────────────────
+import axios from "axios";
+import { toast } from "react-toastify";
+
+const axiosInst = axios.create({ baseURL: BASE, timeout: 30000 });
+axiosInst.interceptors.request.use(cfg => {
+  const t = getToken();
+  if (t) cfg.headers.Authorization = `Bearer ${t}`;
+  return cfg;
+});
+axiosInst.interceptors.response.use(
+  r => r,
+  err => {
+    const status = err.response?.status;
+    if (status === 401) {
+      localStorage.removeItem("lms_token");
+      localStorage.removeItem("lms_user");
+      window.location.href = "/login";
+    } else if (status === 403) {
+      toast.error("Access denied.");
+    } else if (status === 500) {
+      toast.error("Server error. Please try again.");
+    }
+    return Promise.reject(err);
+  }
+);
+
+export const authAPI = {
+  login:          d  => axiosInst.post("/auth/login", d),
+  logout:         () => axiosInst.post("/auth/logout"),
+  getMe:          () => axiosInst.get("/auth/me"),
+  changePassword: d  => axiosInst.put("/auth/change-password", d),
+  listUsers:      () => axiosInst.get("/auth/users"),
+  createUser:     d  => axiosInst.post("/auth/users", d),
+  toggleUser:     id => axiosInst.put(`/auth/users/${id}/toggle`),
+};
+
+export const customersAPI = {
+  list:         params => axiosInst.get("/customers", { params }),
+  get:          id     => axiosInst.get(`/customers/${id}`),
+  create:       d      => axiosInst.post("/customers", d),
+  update:       (id,d) => axiosInst.put(`/customers/${id}`, d),
+  autocomplete: phone  => axiosInst.get("/customers/autocomplete", { params: { phone } }),
+};
+
+export const roomsAPI = {
+  list:         params => axiosInst.get("/rooms", { params }),
+  get:          id     => axiosInst.get(`/rooms/${id}`),
+  available:    type   => axiosInst.get("/rooms/available", { params: { type } }),
+  updateStatus: (id,d) => axiosInst.put(`/rooms/${id}/status`, d),
+};
+
+export const checkinsAPI = {
+  list:     params => axiosInst.get("/checkins", { params }),
+  get:      id     => axiosInst.get(`/checkins/${id}`),
+  create:   fd     => axiosInst.post("/checkins", fd, { headers: { "Content-Type": "multipart/form-data" } }),
+  checkout: (id,d) => axiosInst.put(`/checkins/${id}/checkout`, d),
+};
+
+export const alertsAPI = {
+  list:       params => axiosInst.get("/alerts", { params }),
+  sendCustom: d      => axiosInst.post("/alerts/custom", d),
+  retry:      id     => axiosInst.post(`/alerts/${id}/retry`),
+  stats:      ()     => axiosInst.get("/alerts/stats"),
+};
+
+export const reportsAPI = {
+  dashboard: ()      => axiosInst.get("/reports/dashboard"),
+  summary:   params  => axiosInst.get("/reports/summary", { params }),
+  occupancy: params  => axiosInst.get("/reports/occupancy", { params }),
+  revenue:   params  => axiosInst.get("/reports/revenue", { params }),
+  export:    params  => axiosInst.get("/reports/export", { params, responseType: "blob" }),
+};
+
+export const settingsAPI = {
+  getAll:     ()     => axiosInst.get("/settings"),
+  getPublic:  ()     => axios.get("/api/settings/public"),
+  update:     (k,v)  => axiosInst.put(`/settings/${k}`, { value: v }),
+  bulkUpdate: s      => axiosInst.put("/settings", { settings: s }),
+  uploadLogo: fd     => axiosInst.post("/settings/logo", fd, { headers: { "Content-Type": "multipart/form-data" } }),
+};
+
+export const importAPI = {
+  preview: fd => axiosInst.post("/import/preview", fd, { headers: { "Content-Type": "multipart/form-data" } }),
+  process: fd => axiosInst.post("/import/process", fd, { headers: { "Content-Type": "multipart/form-data" } }),
+};
+
+export default axiosInst;

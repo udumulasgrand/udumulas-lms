@@ -1,0 +1,598 @@
+import { useState, useEffect, useCallback } from "react";
+import { Search, User, Star, Ban, Phone, MapPin, Calendar, ChevronRight, X, Shield, AlertTriangle, Eye, RefreshCw, Edit2 } from "lucide-react";
+import { api, customersAPI } from "../services/api";
+import { toast } from "react-toastify";
+import { useAuth } from "../context/AuthContext";
+
+export default function Customers() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
+  const [customers, setCustomers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all"); // all, vip, blacklisted
+  const [selected, setSelected] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [showEdit, setShowEdit] = useState(false);
+  const pageSize = 20;
+
+  const fetchCustomers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ page, page_size: pageSize, search });
+      if (filter !== "all") params.set(filter, "true");
+      const data = await api.get(`/customers?${params}`);
+      setCustomers(data.data || []);
+      setTotal(data.total || 0);
+    } catch {
+      toast.error("Failed to load customers");
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, filter]);
+
+  useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
+
+  const fetchHistory = async (customerId) => {
+    setHistoryLoading(true);
+    try {
+      const data = await api.get(`/customers/${customerId}/history`);
+      setHistory(data);
+    } catch {
+      toast.error("Failed to load stay history");
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const handleSelect = (customer) => {
+    setSelected(customer);
+    fetchHistory(customer.customer_id);
+  };
+
+  const handleToggleVIP = async () => {
+    if (!isAdmin) return;
+    setActionLoading(true);
+    try {
+      const updated = await api.patch(`/customers/${selected.customer_id}/vip`, { is_vip: !selected.is_vip });
+      setSelected(updated);
+      setCustomers(prev => prev.map(c => c.customer_id === updated.customer_id ? updated : c));
+      toast.success(`${updated.first_name} ${updated.is_vip ? "marked as VIP ⭐" : "removed from VIP"}`);
+    } catch {
+      toast.error("Action failed");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleToggleBlacklist = async (reason = "") => {
+    if (!isAdmin) return;
+    setActionLoading(true);
+    try {
+      const updated = await api.patch(`/customers/${selected.customer_id}/blacklist`, {
+        is_blacklisted: !selected.blacklisted,
+        blacklist_reason: reason,
+      });
+      setSelected(updated);
+      setCustomers(prev => prev.map(c => c.customer_id === updated.customer_id ? updated : c));
+      toast.success(`${updated.first_name} ${updated.blacklisted ? "blacklisted 🚫" : "removed from blacklist"}`);
+    } catch {
+      toast.error("Action failed");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const totalPages = Math.ceil(total / pageSize);
+
+  return (
+    <div className="flex h-full gap-4" style={{ height: "calc(100vh - 80px)" }}>
+      {/* Left Panel */}
+      <div className="w-96 flex flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        {/* Search & Filter */}
+        <div className="p-4 border-b border-gray-100 space-y-3">
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search by name, phone, city..."
+              value={search}
+              onChange={e => { setSearch(e.target.value); setPage(1); }}
+              className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:border-gold"
+            />
+            {search && (
+              <button onClick={() => { setSearch(""); setPage(1); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <div className="flex gap-1">
+            {[["all", "All"], ["vip", "VIP"], ["blacklisted", "Blacklisted"]].map(([val, label]) => (
+              <button
+                key={val}
+                onClick={() => { setFilter(val); setPage(1); }}
+                className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                  filter === val ? "bg-navy text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between text-xs text-gray-500">
+            <span>{total} customers found</span>
+            <button onClick={fetchCustomers} className="flex items-center gap-1 hover:text-navy">
+              <RefreshCw size={12} /> Refresh
+            </button>
+          </div>
+        </div>
+
+        {/* Customer List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
+          {loading ? (
+            Array(6).fill(0).map((_, i) => (
+              <div key={i} className="p-4 animate-pulse">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-gray-200 rounded-full" />
+                  <div className="flex-1 space-y-1.5">
+                    <div className="h-3 bg-gray-200 rounded w-3/4" />
+                    <div className="h-2.5 bg-gray-100 rounded w-1/2" />
+                  </div>
+                </div>
+              </div>
+            ))
+          ) : customers.length === 0 ? (
+            <div className="p-8 text-center text-gray-400">
+              <User size={32} className="mx-auto mb-2 opacity-40" />
+              <p className="text-sm">No customers found</p>
+            </div>
+          ) : (
+            customers.map(c => (
+              <button
+                key={c.customer_id}
+                onClick={() => handleSelect(c)}
+                className={`w-full p-4 text-left flex items-center gap-3 hover:bg-gray-50 transition-colors ${
+                  selected?.customer_id === c.customer_id ? "bg-blue-50 border-l-2 border-l-navy" : ""
+                }`}
+              >
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0 ${
+                  c.blacklisted ? "bg-red-500" : c.is_vip ? "bg-gold" : "bg-navy"
+                }`}>
+                  {c.first_name?.[0]}{c.last_name?.[0]}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{c.first_name} {c.last_name}</p>
+                    {c.is_vip && <Star size={12} className="text-gold fill-gold flex-shrink-0" />}
+                    {c.blacklisted && <Ban size={12} className="text-red-500 flex-shrink-0" />}
+                  </div>
+                  <p className="text-xs text-gray-500">{c.phone}</p>
+                  <p className="text-xs text-gray-400">{c.total_visits || 0} stays · {c.city || "—"}</p>
+                </div>
+                <ChevronRight size={14} className="text-gray-300" />
+              </button>
+            ))
+          )}
+        </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="p-3 border-t border-gray-100 flex items-center justify-between">
+            <button
+              disabled={page === 1}
+              onClick={() => setPage(p => p - 1)}
+              className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+            >
+              Prev
+            </button>
+            <span className="text-xs text-gray-500">Page {page} of {totalPages}</span>
+            <button
+              disabled={page === totalPages}
+              onClick={() => setPage(p => p + 1)}
+              className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
+            >
+              Next
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Right Panel — Customer Detail */}
+      <div className="flex-1 overflow-y-auto">
+        {!selected ? (
+          <div className="h-full flex items-center justify-center text-gray-400">
+            <div className="text-center">
+              <Eye size={48} className="mx-auto mb-3 opacity-30" />
+              <p className="text-lg font-medium">Select a customer to view profile</p>
+              <p className="text-sm mt-1">Search by name or phone number on the left</p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Profile Card */}
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+              <div className="bg-gradient-to-r from-navy to-navy/80 p-6 text-white">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className={`w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-bold text-white ${
+                      selected.blacklisted ? "bg-red-500" : selected.is_vip ? "bg-gold" : "bg-white/20"
+                    }`}>
+                      {selected.first_name?.[0]}{selected.last_name?.[0]}
+                    </div>
+                    <div>
+                      <h2 className="font-playfair text-2xl font-bold">
+                        {selected.first_name} {selected.last_name}
+                      </h2>
+                      <div className="flex items-center gap-2 mt-1">
+                        {selected.is_vip && (
+                          <span className="flex items-center gap-1 bg-gold text-navy text-xs font-bold px-2 py-0.5 rounded-full">
+                            <Star size={10} className="fill-navy" /> VIP Guest
+                          </span>
+                        )}
+                        {selected.blacklisted && (
+                          <span className="flex items-center gap-1 bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">
+                            <Ban size={10} /> Blacklisted
+                          </span>
+                        )}
+                        {!selected.is_vip && !selected.is_blacklisted && (
+                          <span className="text-white/60 text-xs">Regular Guest</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-3xl font-playfair text-white font-bold">{selected.total_visits || 0}</p>
+                    <p className="text-xs text-white/60">Total Stays</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-6 grid grid-cols-3 gap-4">
+                <DetailItem icon={<Phone size={14} />} label="Phone" value={selected.phone} />
+                <DetailItem icon={<User size={14} />} label="ID Type" value={selected.id_type || "—"} />
+                <DetailItem icon={<Shield size={14} />} label="ID Number" value={selected.id_number || "—"} />
+                <DetailItem icon={<MapPin size={14} />} label="City" value={selected.city || "—"} />
+                <DetailItem icon={<MapPin size={14} />} label="State" value={selected.state || "—"} />
+                <DetailItem icon={<Calendar size={14} />} label="First Visit" value={selected.created_at ? new Date(selected.created_at).toLocaleDateString("en-IN") : "—"} />
+              </div>
+
+              {selected.blacklisted && selected.blacklist_reason && (
+                <div className="mx-6 mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2">
+                  <AlertTriangle size={14} className="text-red-500 mt-0.5 flex-shrink-0" />
+                  <div>
+                    <p className="text-xs font-semibold text-red-700">Blacklist Reason</p>
+                    <p className="text-xs text-red-600">{selected.blacklist_reason}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Admin Actions */}
+              {isAdmin && (
+                <div className="px-6 pb-6 flex gap-3 flex-wrap">
+                  <button
+                    onClick={() => setShowEdit(true)}
+                    className="flex items-center gap-2 px-4 py-2 bg-navy text-white rounded-xl text-sm font-medium hover:bg-navy/90 transition-colors"
+                  >
+                    <Edit2 size={14} /> Edit Guest
+                  </button>
+                  <button
+                    onClick={handleToggleVIP}
+                    disabled={actionLoading || selected.blacklisted}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 ${
+                      selected.is_vip
+                        ? "bg-gold/20 text-gold hover:bg-gold/30"
+                        : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                    }`}
+                  >
+                    <Star size={14} className={selected.is_vip ? "fill-gold text-gold" : ""} />
+                    {selected.is_vip ? "Remove VIP" : "Mark as VIP"}
+                  </button>
+                  <BlacklistButton
+                    customer={selected}
+                    onToggle={handleToggleBlacklist}
+                    loading={actionLoading}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Stay History */}
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+              <h3 className="font-playfair text-lg font-semibold text-navy mb-4">Stay History</h3>
+              {historyLoading ? (
+                <div className="space-y-3">
+                  {Array(3).fill(0).map((_, i) => (
+                    <div key={i} className="h-16 bg-gray-100 rounded-xl animate-pulse" />
+                  ))}
+                </div>
+              ) : history.length === 0 ? (
+                <p className="text-gray-400 text-sm text-center py-4">No stay history found</p>
+              ) : (
+                <div className="space-y-3">
+                  {history.map(stay => (
+                    <div key={stay.checkin_id} className="flex items-center justify-between p-4 bg-gray-50 rounded-xl">
+                      <div className="flex items-center gap-4">
+                        <div className="text-center">
+                          <p className="text-lg font-bold text-navy">{stay.room_number}</p>
+                          <p className="text-xs text-gray-500">Room</p>
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium text-gray-800">
+                            {new Date(stay.checkin_datetime).toLocaleDateString("en-IN")} →{" "}
+                            {stay.actual_checkout
+                              ? new Date(stay.actual_checkout).toLocaleDateString("en-IN")
+                              : "Ongoing"}
+                          </p>
+                          <p className="text-xs text-gray-500">{stay.nights} night(s) · ₹{stay.tariff_per_night}/night</p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-green-600">
+                          {stay.total_amount ? `₹${stay.total_amount.toLocaleString("en-IN")}` : "—"}
+                        </p>
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                          stay.status === "active"
+                            ? "bg-green-100 text-green-700"
+                            : "bg-gray-100 text-gray-600"
+                        }`}>
+                          {stay.status === "active" ? "Staying" : "Checked Out"}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {showEdit && selected && (
+        <EditCustomerModal
+          customer={selected}
+          onClose={() => setShowEdit(false)}
+          onSuccess={(updated) => {
+            setSelected(updated);
+            setCustomers(prev => prev.map(c => c.customer_id === updated.customer_id ? updated : c));
+            setShowEdit(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DetailItem({ icon, label, value }) {
+  return (
+    <div className="flex items-start gap-2">
+      <span className="text-gold mt-0.5">{icon}</span>
+      <div>
+        <p className="text-xs text-gray-400">{label}</p>
+        <p className="text-sm font-medium text-gray-800">{value}</p>
+      </div>
+    </div>
+  );
+}
+
+function BlacklistButton({ customer, onToggle, loading }) {
+  const [showReason, setShowReason] = useState(false);
+  const [reason, setReason] = useState("");
+
+  if (customer.blacklisted) {
+    return (
+      <button
+        onClick={() => onToggle("")}
+        disabled={loading}
+        className="flex items-center gap-2 px-4 py-2 bg-green-50 text-green-700 hover:bg-green-100 rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+      >
+        <Ban size={14} />
+        Remove Blacklist
+      </button>
+    );
+  }
+
+  if (showReason) {
+    return (
+      <div className="flex items-center gap-2 flex-1">
+        <input
+          autoFocus
+          type="text"
+          placeholder="Enter reason for blacklisting..."
+          value={reason}
+          onChange={e => setReason(e.target.value)}
+          className="flex-1 text-sm px-3 py-2 border border-red-300 rounded-xl focus:outline-none focus:border-red-500"
+        />
+        <button
+          onClick={() => { onToggle(reason); setShowReason(false); setReason(""); }}
+          disabled={loading}
+          className="px-3 py-2 bg-red-600 text-white rounded-xl text-sm font-medium hover:bg-red-700 transition-colors disabled:opacity-50"
+        >
+          Confirm
+        </button>
+        <button
+          onClick={() => setShowReason(false)}
+          className="px-3 py-2 bg-gray-100 text-gray-600 rounded-xl text-sm hover:bg-gray-200 transition-colors"
+        >
+          Cancel
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      onClick={() => setShowReason(true)}
+      disabled={loading}
+      className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-700 hover:bg-red-100 rounded-xl text-sm font-medium transition-colors disabled:opacity-50"
+    >
+      <Ban size={14} />
+      Blacklist
+    </button>
+  );
+}
+
+function EditCustomerModal({ customer, onClose, onSuccess }) {
+  const [form, setForm] = useState({
+    first_name: customer.first_name,
+    last_name: customer.last_name,
+    email: customer.email || "",
+    nationality: customer.nationality || "Indian",
+    gender: customer.gender || "",
+    address: customer.address || "",
+  });
+  const [step, setStep] = useState('form');
+  const [loading, setLoading] = useState(false);
+
+  const handleReview = (e) => {
+    e.preventDefault();
+    setStep('preview');
+  };
+
+  const processSubmit = async () => {
+    setLoading(true);
+    try {
+      const data = { 
+        ...form, 
+        gender: form.gender === "" ? null : form.gender 
+      };
+      await customersAPI.update(customer.customer_id, data);
+      toast.success("Guest details updated");
+      onSuccess({ ...customer, ...data });
+    } catch {
+      toast.error("Update failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4">
+      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+        <div className="bg-navy text-white px-6 py-4 flex items-center justify-between">
+          <h3 className="font-playfair text-lg font-bold">
+            {step === 'form' ? 'Edit Guest Details' : 'Review Changes'}
+          </h3>
+          <button onClick={onClose} className="text-white/70 hover:text-white"><X size={18} /></button>
+        </div>
+        
+        {step === 'form' ? (
+        <form onSubmit={handleReview} className="p-6 space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">First Name</label>
+              <input
+                type="text"
+                required
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                value={form.first_name}
+                onChange={e => setForm({ ...form, first_name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">Last Name</label>
+              <input
+                type="text"
+                required
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                value={form.last_name}
+                onChange={e => setForm({ ...form, last_name: e.target.value })}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-bold text-gray-500 uppercase">Email</label>
+            <input
+              type="email"
+              className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+              value={form.email}
+              onChange={e => setForm({ ...form, email: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">Nationality</label>
+              <input
+                type="text"
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                value={form.nationality}
+                onChange={e => setForm({ ...form, nationality: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">Gender</label>
+              <select
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                value={form.gender}
+                onChange={e => setForm({ ...form, gender: e.target.value })}
+              >
+                <option value="">Select</option>
+                <option value="M">Male</option>
+                <option value="F">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-bold text-gray-500 uppercase">Address</label>
+            <textarea
+              rows={2}
+              className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm resize-none"
+              value={form.address}
+              onChange={e => setForm({ ...form, address: e.target.value })}
+            />
+          </div>
+          <div className="flex gap-3 pt-2">
+            <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">Cancel</button>
+            <button type="submit" className="flex-1 py-2.5 bg-navy text-white rounded-xl text-sm font-bold hover:bg-navy/90 transition-colors">
+              Review Changes ➔
+            </button>
+          </div>
+        </form>
+        ) : (
+        <div className="p-6 space-y-5">
+          <div className="bg-gray-50 rounded-xl p-5 border border-gray-100 space-y-3">
+            <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">Changes to Save</p>
+            <div className="grid grid-cols-2 gap-y-4">
+              <div>
+                <p className="text-xs text-gray-400">Name</p>
+                <p className="text-sm font-semibold text-gray-800">{form.first_name} {form.last_name}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400">Email</p>
+                <p className="text-sm font-semibold text-gray-800">{form.email || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400">Nationality</p>
+                <p className="text-sm font-semibold text-gray-800">{form.nationality}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400">Gender</p>
+                <p className="text-sm font-semibold text-gray-800">{form.gender || 'Not specified'}</p>
+              </div>
+            </div>
+            {form.address && (
+              <div className="pt-2 border-t border-gray-200">
+                <p className="text-xs text-gray-400">Address</p>
+                <p className="text-sm font-semibold text-gray-800">{form.address}</p>
+              </div>
+            )}
+          </div>
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setStep('form')} disabled={loading} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">
+              ← Back to Edit
+            </button>
+            <button type="button" onClick={processSubmit} disabled={loading} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-bold hover:bg-green-700 transition-colors disabled:opacity-50">
+              {loading ? "Saving..." : "✅ Confirm & Save"}
+            </button>
+          </div>
+        </div>
+        )}
+      </div>
+    </div>
+  );
+}

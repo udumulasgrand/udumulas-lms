@@ -1,0 +1,302 @@
+"""
+Alert Service - Parameter-based notification system.
+Checks settings to determine if SMS/Email/None should be sent.
+"""
+import smtplib
+import os
+import logging
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from datetime import datetime
+from typing import Optional
+from sqlalchemy.orm import Session
+
+from ..models import Alert, AlertType, AlertEvent, AlertStatus, Checkin, Customer, Room, Setting
+
+logger = logging.getLogger(__name__)
+
+
+def get_setting(db: Session, key: str, default: str = "") -> str:
+    setting = db.query(Setting).filter(Setting.setting_key == key).first()
+    return setting.setting_value if setting else default
+
+
+def is_sms_enabled(db: Session) -> bool:
+    return get_setting(db, "sms_enabled", "false").lower() == "true"
+
+
+def is_email_enabled(db: Session) -> bool:
+    return get_setting(db, "email_enabled", "false").lower() == "true"
+
+
+def get_hotel_name(db: Session) -> str:
+    return get_setting(db, "hotel_name", "Udumula's Grand")
+
+
+def get_hotel_phone(db: Session) -> str:
+    return get_setting(db, "hotel_phone", "")
+
+
+def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = None,
+             customer_id: Optional[int] = None, event_type: str = "custom") -> Alert:
+    """Send SMS via configured provider. Logs result to alerts table."""
+    alert = Alert(
+        checkin_id=checkin_id,
+        customer_id=customer_id,
+        alert_type=AlertType.sms,
+        event_type=event_type,
+        recipient=phone,
+        message_content=message,
+        status=AlertStatus.pending
+    )
+    db.add(alert)
+    db.flush()
+
+    provider = get_setting(db, "sms_provider", "twilio")
+    api_key = get_setting(db, "sms_api_key", "")
+    sms_from = get_setting(db, "sms_from_number", "")
+
+    if not api_key:
+        logger.warning("SMS not configured: no API key. Logging as skipped.")
+        alert.status = AlertStatus.skipped
+        alert.error_message = "SMS provider not configured"
+        db.commit()
+        return alert
+
+    try:
+        if provider == "twilio":
+            from twilio.rest import Client
+            account_sid = get_setting(db, "twilio_account_sid", "")
+            auth_token = api_key
+            client = Client(account_sid, auth_token)
+            msg = client.messages.create(body=message, from_=sms_from, to=f"+91{phone}")
+            alert.status = AlertStatus.sent
+            alert.sent_at = datetime.utcnow()
+            logger.info(f"SMS sent to {phone} via Twilio. SID: {msg.sid}")
+        else:
+            logger.warning(f"Unknown SMS provider: {provider}")
+            alert.status = AlertStatus.skipped
+            alert.error_message = f"Unknown provider: {provider}"
+    except Exception as e:
+        alert.status = AlertStatus.failed
+        alert.error_message = str(e)
+        logger.error(f"SMS failed to {phone}: {e}")
+
+    db.commit()
+    return alert
+
+
+def send_email(db: Session, to_email: str, subject: str, html_body: str,
+               checkin_id: Optional[int] = None, customer_id: Optional[int] = None,
+               event_type: str = "custom") -> Alert:
+    """Send email via configured SMTP. Logs result to alerts table."""
+    alert = Alert(
+        checkin_id=checkin_id,
+        customer_id=customer_id,
+        alert_type=AlertType.email,
+        event_type=event_type,
+        recipient=to_email,
+        message_content=html_body,
+        status=AlertStatus.pending
+    )
+    db.add(alert)
+    db.flush()
+
+    smtp_host = get_setting(db, "smtp_host", "smtp.gmail.com")
+    smtp_port = int(get_setting(db, "smtp_port", "587"))
+    smtp_user = get_setting(db, "smtp_user", "")
+    smtp_password = get_setting(db, "smtp_password", "")
+    hotel_name = get_hotel_name(db)
+
+    if not smtp_user or not smtp_password:
+        logger.warning("Email not configured: no SMTP credentials. Logging as skipped.")
+        alert.status = AlertStatus.skipped
+        alert.error_message = "SMTP not configured"
+        db.commit()
+        return alert
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = f"{hotel_name} <{smtp_user}>"
+        msg["To"] = to_email
+        msg.attach(MIMEText(html_body, "html"))
+
+        with smtplib.SMTP(smtp_host, smtp_port) as server:
+            server.ehlo()
+            server.starttls()
+            server.login(smtp_user, smtp_password)
+            server.sendmail(smtp_user, to_email, msg.as_string())
+
+        alert.status = AlertStatus.sent
+        alert.sent_at = datetime.utcnow()
+        logger.info(f"Email sent to {to_email}")
+    except Exception as e:
+        alert.status = AlertStatus.failed
+        alert.error_message = str(e)
+        logger.error(f"Email failed to {to_email}: {e}")
+
+    db.commit()
+    return alert
+
+
+def build_checkin_sms(hotel_name: str, name: str, room_no: str,
+                       dt: str, deposit: float, hotel_phone: str) -> str:
+    return (f"Dear {name}, welcome to {hotel_name}! Room {room_no} assigned. "
+            f"Check-in: {dt}. Deposit: Rs.{deposit:.0f}. "
+            f"Contact: {hotel_phone}. Have a pleasant stay!")
+
+
+def build_checkout_sms(hotel_name: str, name: str, amount: float) -> str:
+    return (f"Dear {name}, thank you for staying at {hotel_name}. "
+            f"Total bill: Rs.{amount:.2f}. We hope to see you again soon!")
+
+
+def build_reminder_sms(hotel_name: str, name: str, room_no: str, date: str) -> str:
+    return (f"Dear {name}, your checkout from Room {room_no} at {hotel_name} "
+            f"is scheduled for tomorrow ({date}). Contact reception to extend.")
+
+
+def build_checkin_email(hotel_name: str, customer: Customer, room: Room,
+                         checkin: Checkin, hotel_phone: str) -> str:
+    return f"""
+    <html><body style="font-family:Arial,sans-serif;background:#FDF8EE;margin:0;padding:20px">
+    <div style="max-width:600px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.1)">
+      <div style="background:#1B2A4A;padding:30px;text-align:center">
+        <h1 style="color:#C9A84C;margin:0;font-size:28px">{hotel_name}</h1>
+        <p style="color:#fff;margin:8px 0 0">Check-in Confirmation</p>
+      </div>
+      <div style="padding:30px">
+        <p style="color:#333;font-size:16px">Dear <strong>{customer.first_name} {customer.last_name}</strong>,</p>
+        <p style="color:#555">Welcome! Your check-in has been confirmed.</p>
+        <div style="background:#f8f9fa;border-radius:8px;padding:20px;margin:20px 0">
+          <table style="width:100%;border-collapse:collapse">
+            <tr><td style="padding:8px 0;color:#666;width:40%">Room Number</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{room.room_number} ({room.room_type.replace('_',' ').title()})</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Check-in</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkin.checkin_datetime.strftime('%d %b %Y, %I:%M %p')}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Expected Checkout</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkin.expected_checkout.strftime('%d %b %Y') if checkin.expected_checkout else 'Not specified'}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Guests</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkin.members_count}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Deposit Paid</td>
+                <td style="padding:8px 0;font-weight:bold;color:#2E7D32">Rs. {checkin.deposit_amount:.2f}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Tariff/Night</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">Rs. {checkin.tariff_per_night:.2f}</td></tr>
+          </table>
+        </div>
+        <p style="color:#555">For any assistance, contact reception at <strong>{hotel_phone}</strong></p>
+        <p style="color:#999;font-size:12px;margin-top:30px;border-top:1px solid #eee;padding-top:20px">
+          This is an automated email from {hotel_name} Lodge Management System.</p>
+      </div>
+    </div></body></html>"""
+
+
+def build_invoice_email(hotel_name: str, invoice, customer: Customer, room: Room) -> str:
+    return f"""
+    <html><body style="font-family:Arial,sans-serif;background:#FDF8EE;margin:0;padding:20px">
+    <div style="max-width:650px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.1)">
+      <div style="background:#1B2A4A;padding:30px;text-align:center">
+        <h1 style="color:#C9A84C;margin:0;font-size:28px">{hotel_name}</h1>
+        <p style="color:#fff;margin:8px 0 0">Invoice #{invoice.invoice_number}</p>
+      </div>
+      <div style="padding:30px">
+        <p style="color:#333;font-size:16px">Dear <strong>{customer.first_name} {customer.last_name}</strong>,</p>
+        <p style="color:#555">Thank you for your stay. Please find your invoice below.</p>
+        <div style="background:#f8f9fa;border-radius:8px;padding:20px;margin:20px 0">
+          <h3 style="color:#1B2A4A;margin-top:0">Stay Details</h3>
+          <table style="width:100%;border-collapse:collapse">
+            <tr><td style="padding:6px 0;color:#666">Room</td><td style="font-weight:bold;color:#1B2A4A">{room.room_number}</td></tr>
+            <tr><td style="padding:6px 0;color:#666">Check-in</td><td style="font-weight:bold">{invoice.checkin_datetime.strftime('%d %b %Y, %I:%M %p')}</td></tr>
+            <tr><td style="padding:6px 0;color:#666">Checkout</td><td style="font-weight:bold">{invoice.checkout_datetime.strftime('%d %b %Y, %I:%M %p')}</td></tr>
+            <tr><td style="padding:6px 0;color:#666">Nights</td><td style="font-weight:bold">{invoice.nights}</td></tr>
+          </table>
+          <hr style="margin:15px 0;border:none;border-top:1px solid #ddd">
+          <h3 style="color:#1B2A4A">Bill Summary</h3>
+          <table style="width:100%;border-collapse:collapse">
+            <tr><td style="padding:6px 0;color:#666">Room Charges ({invoice.nights} nights × Rs.{invoice.tariff_per_night:.2f})</td>
+                <td style="text-align:right;font-weight:bold">Rs. {invoice.room_charges:.2f}</td></tr>
+            {'<tr><td style="padding:6px 0;color:#666">Additional Charges</td><td style="text-align:right;font-weight:bold">Rs. ' + f'{invoice.additional_charges:.2f}</td></tr>' if invoice.additional_charges > 0 else ''}
+            {'<tr><td style="padding:6px 0;color:#666">GST</td><td style="text-align:right;font-weight:bold">Rs. ' + f'{invoice.gst_amount:.2f}</td></tr>' if invoice.gst_amount > 0 else ''}
+            {'<tr><td style="padding:6px 0;color:#C62828">Discount</td><td style="text-align:right;font-weight:bold;color:#C62828">- Rs. ' + f'{invoice.discount:.2f}</td></tr>' if invoice.discount > 0 else ''}
+            <tr><td style="padding:6px 0;color:#666">Deposit Paid</td><td style="text-align:right;font-weight:bold">Rs. {invoice.deposit_paid:.2f}</td></tr>
+            <tr style="border-top:2px solid #1B2A4A"><td style="padding:12px 0;font-size:18px;font-weight:bold;color:#1B2A4A">Total Payable</td>
+                <td style="text-align:right;font-size:18px;font-weight:bold;color:#C9A84C">Rs. {invoice.total_amount:.2f}</td></tr>
+          </table>
+        </div>
+        <p style="color:#2E7D32;font-weight:bold">Payment Mode: {(invoice.payment_mode or 'cash').upper()}</p>
+        <p style="color:#555;margin-top:20px">We hope you enjoyed your stay at {hotel_name}. Looking forward to seeing you again!</p>
+      </div>
+    </div></body></html>"""
+
+
+def trigger_checkin_alerts(db: Session, checkin: Checkin, customer: Customer, room: Room,
+                            sms_preference: str = "yes"):
+    """
+    Parameter-based alert trigger for check-in events.
+    - sms_preference: guest-level pref from form ("yes"/"no")
+    - Master toggles from settings override individual prefs if disabled globally
+    """
+    hotel_name = get_hotel_name(db)
+    hotel_phone = get_hotel_phone(db)
+    dt_str = checkin.checkin_datetime.strftime("%d %b %Y, %I:%M %p")
+
+    # SMS Alert
+    if is_sms_enabled(db) and sms_preference.lower() == "yes" and customer.phone:
+        msg = build_checkin_sms(hotel_name, customer.first_name, room.room_number,
+                                 dt_str, float(checkin.deposit_amount), hotel_phone)
+        send_sms(db, customer.phone, msg, checkin.checkin_id, customer.customer_id, "checkin")
+
+        # Admin SMS notification
+        admin_phone = get_setting(db, "admin_phone", "")
+        if admin_phone:
+            admin_msg = (f"New check-in: {customer.first_name} {customer.last_name} "
+                         f"in Room {room.room_number}. Time: {dt_str}.")
+            send_sms(db, admin_phone, admin_msg, checkin.checkin_id, None, "checkin")
+    else:
+        # Log as skipped
+        _log_skipped(db, "sms", "checkin", customer.phone or "", "SMS disabled or not requested",
+                     checkin.checkin_id, customer.customer_id)
+
+    # Email Alert
+    if is_email_enabled(db) and customer.email:
+        subject = f"Check-in Confirmation - {hotel_name} | Room {room.room_number}"
+        body = build_checkin_email(hotel_name, customer, room, checkin, hotel_phone)
+        send_email(db, customer.email, subject, body, checkin.checkin_id, customer.customer_id, "checkin")
+    else:
+        _log_skipped(db, "email", "checkin", customer.email or "", "Email disabled or no email",
+                     checkin.checkin_id, customer.customer_id)
+
+
+def trigger_checkout_alerts(db: Session, checkin: Checkin, invoice, customer: Customer, room: Room):
+    """Parameter-based alert trigger for checkout events."""
+    hotel_name = get_hotel_name(db)
+
+    # SMS
+    if is_sms_enabled(db) and customer.phone:
+        msg = build_checkout_sms(hotel_name, customer.first_name, float(invoice.total_amount))
+        send_sms(db, customer.phone, msg, checkin.checkin_id, customer.customer_id, "checkout")
+    else:
+        _log_skipped(db, "sms", "checkout", customer.phone or "", "SMS disabled",
+                     checkin.checkin_id, customer.customer_id)
+
+    # Email with invoice
+    if is_email_enabled(db) and customer.email:
+        subject = f"Invoice #{invoice.invoice_number} - Thank you for staying at {hotel_name}"
+        body = build_invoice_email(hotel_name, invoice, customer, room)
+        send_email(db, customer.email, subject, body, checkin.checkin_id, customer.customer_id, "checkout")
+    else:
+        _log_skipped(db, "email", "checkout", customer.email or "", "Email disabled or no email",
+                     checkin.checkin_id, customer.customer_id)
+
+
+def _log_skipped(db: Session, alert_type: str, event_type: str, recipient: str,
+                  reason: str, checkin_id=None, customer_id=None):
+    alert = Alert(
+        checkin_id=checkin_id, customer_id=customer_id,
+        alert_type=alert_type, event_type=event_type,
+        recipient=recipient or "N/A", message_content="[SKIPPED]",
+        status=AlertStatus.skipped, error_message=reason
+    )
+    db.add(alert)
+    db.commit()

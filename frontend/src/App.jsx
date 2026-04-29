@@ -1,0 +1,79 @@
+import React from 'react'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { ToastContainer } from 'react-toastify'
+import 'react-toastify/dist/ReactToastify.css'
+
+import { AuthProvider, useAuth } from './context/AuthContext'
+import { SettingsProvider } from './context/SettingsContext'
+
+import Layout from './components/Layout/Layout'
+import Login from './pages/Login'
+import Dashboard from './pages/Dashboard'
+import Rooms from './pages/Rooms'
+import Customers from './pages/Customers'
+import Checkins from './pages/Checkins'
+import Alerts from './pages/Alerts'
+import Reports from './pages/Reports'
+import Import from './pages/Import'
+import Settings from './pages/Settings'
+import Users from './pages/Users'
+
+function ProtectedRoute({ children, adminOnly = false }) {
+  const { user, loading } = useAuth()
+  if (loading) return (
+    <div className="flex items-center justify-center min-h-screen bg-[#FDF8EE]">
+      <div className="text-center">
+        <div className="w-16 h-16 border-4 border-navy border-t-gold rounded-full animate-spin mx-auto mb-4"/>
+        <p className="text-navy font-playfair text-lg">Loading…</p>
+      </div>
+    </div>
+  )
+  if (!user) return <Navigate to="/login" replace />
+  if (adminOnly && user.role !== 'admin') return <Navigate to="/dashboard" replace />
+  return children
+}
+
+function AppRoutes() {
+  const { user } = useAuth()
+  return (
+    <Routes>
+      <Route path="/login" element={user ? <Navigate to="/dashboard" /> : <Login />} />
+      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/rooms" element={<Rooms />} />
+        <Route path="/customers" element={<Customers />} />
+        <Route path="/checkins" element={<Checkins />} />
+        <Route path="/alerts" element={<Alerts />} />
+        <Route path="/reports" element={<Reports />} />
+        <Route path="/import" element={<Import />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/users" element={<ProtectedRoute adminOnly><Users /></ProtectedRoute>} />
+      </Route>
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    </Routes>
+  )
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <SettingsProvider>
+          <AppRoutes />
+          <ToastContainer
+            position="bottom-right"
+            autoClose={4000}
+            hideProgressBar={false}
+            newestOnTop
+            closeOnClick
+            pauseOnFocusLoss
+            pauseOnHover
+            theme="colored"
+            limit={4}
+          />
+        </SettingsProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  )
+}

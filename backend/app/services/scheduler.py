@@ -1,0 +1,237 @@
+"""
+Scheduler service using APScheduler for automated tasks.
+"""
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from datetime import datetime, date, timedelta
+import subprocess, os, logging
+
+logger = logging.getLogger(__name__)
+scheduler = BackgroundScheduler()
+
+
+def get_db_session():
+    from ..database import SessionLocal
+    return SessionLocal()
+
+
+def send_checkout_reminders():
+    """Daily at 10 AM: Send reminders to guests checking out tomorrow."""
+    db = get_db_session()
+    try:
+        from ..models import Checkin, CheckinStatus, Customer, Room
+        from .alert_service import is_sms_enabled, is_email_enabled, get_hotel_name, build_reminder_sms
+        from .alert_service import send_sms, send_email, get_hotel_phone
+
+        tomorrow = date.today() + timedelta(days=1)
+        checkins = db.query(Checkin).filter(
+            Checkin.status == CheckinStatus.active,
+            Checkin.expected_checkout == tomorrow
+        ).all()
+
+        hotel_name = get_hotel_name(db)
+        for checkin in checkins:
+            customer = checkin.customer
+            room = checkin.room
+            date_str = tomorrow.strftime("%d %b %Y")
+
+            if is_sms_enabled(db) and customer.phone:
+                msg = build_reminder_sms(hotel_name, customer.first_name, room.room_number, date_str)
+                send_sms(db, customer.phone, msg, checkin.checkin_id, customer.customer_id, "reminder")
+
+            if is_email_enabled(db) and customer.email:
+                subject = f"Checkout Reminder - {hotel_name}"
+                body = f"""
+                <html><body style="font-family:Arial;padding:20px;background:#FDF8EE">
+                <div style="max-width:500px;margin:0 auto;background:#fff;padding:30px;border-radius:12px">
+                  <h2 style="color:#1B2A4A">{hotel_name}</h2>
+                  <p>Dear {customer.first_name},</p>
+                  <p>This is a reminder that your checkout from Room <strong>{room.room_number}</strong>
+                  is scheduled for <strong>{date_str}</strong>.</p>
+                  <p>If you wish to extend your stay, please contact the reception desk.</p>
+                  <p style="color:#666;font-size:12px">Thank you for choosing {hotel_name}.</p>
+                </div></body></html>"""
+                send_email(db, customer.email, subject, body, checkin.checkin_id, customer.customer_id, "reminder")
+
+        logger.info(f"Sent checkout reminders for {len(checkins)} guests")
+    except Exception as e:
+        logger.error(f"Checkout reminder job failed: {e}")
+    finally:
+        db.close()
+
+
+def send_overdue_alerts():
+    """Daily at 9 AM: Alert admin about overdue checkouts."""
+    db = get_db_session()
+    try:
+        from ..models import Checkin, CheckinStatus, Setting
+        from .alert_service import get_setting, is_email_enabled, is_sms_enabled, send_email, send_sms
+
+        today = date.today()
+        overdue = db.query(Checkin).filter(
+            Checkin.status == CheckinStatus.active,
+            Checkin.expected_checkout < today
+        ).all()
+
+        if not overdue:
+            return
+
+        hotel_name = get_setting(db, "hotel_name", "Udumula's Grand")
+        admin_email = get_setting(db, "admin_email", "")
+        admin_phone = get_setting(db, "admin_phone", "")
+        overdue_list = "\n".join([
+            f"- Room {c.room.room_number}: {c.customer.first_name} {c.customer.last_name} "
+            f"(Expected: {c.expected_checkout})" for c in overdue
+        ])
+
+        if is_sms_enabled(db) and admin_phone:
+            msg = f"ALERT: {len(overdue)} overdue checkouts at {hotel_name}. Check dashboard."
+            send_sms(db, admin_phone, msg, event_type="overdue")
+
+        if is_email_enabled(db) and admin_email:
+            subject = f"⚠️ Overdue Checkout Alert - {hotel_name}"
+            body = f"""
+            <html><body style="font-family:Arial;padding:20px">
+            <h2 style="color:#C62828">Overdue Checkout Alert</h2>
+            <p>{len(overdue)} guests have not checked out past their expected date:</p>
+            <pre style="background:#f8f9fa;padding:15px;border-radius:8px">{overdue_list}</pre>
+            <p>Please take necessary action.</p></body></html>"""
+            send_email(db, admin_email, subject, body, event_type="overdue")
+
+        logger.info(f"Overdue alert sent for {len(overdue)} guests")
+    except Exception as e:
+        logger.error(f"Overdue alert job failed: {e}")
+    finally:
+        db.close()
+
+
+def send_daily_summary():
+    """Daily at 9 AM: Send summary to admin."""
+    db = get_db_session()
+    try:
+        from ..models import Checkin, CheckinStatus, Invoice, Customer
+        from .alert_service import get_setting, is_email_enabled, send_email
+        from sqlalchemy import func
+
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+
+        hotel_name = get_setting(db, "hotel_name", "Udumula's Grand")
+        admin_email = get_setting(db, "admin_email", "")
+
+        if not is_email_enabled(db) or not admin_email:
+            return
+
+        checkins_today = db.query(Checkin).filter(
+            func.date(Checkin.checkin_datetime) == today
+        ).count()
+        checkouts_today = db.query(Checkin).filter(
+            func.date(Checkin.actual_checkout) == today
+        ).count()
+        active = db.query(Checkin).filter(Checkin.status == CheckinStatus.active).count()
+        revenue = db.query(func.sum(Invoice.total_amount)).filter(
+            func.date(Invoice.created_at) == yesterday
+        ).scalar() or 0
+
+        subject = f"Daily Summary - {hotel_name} | {today.strftime('%d %b %Y')}"
+        body = f"""
+        <html><body style="font-family:Arial;background:#FDF8EE;padding:20px">
+        <div style="max-width:600px;margin:0 auto;background:#fff;padding:30px;border-radius:12px">
+          <h2 style="color:#1B2A4A">{hotel_name} - Daily Summary</h2>
+          <p style="color:#666">{today.strftime('%A, %d %B %Y')}</p>
+          <div style="display:flex;gap:20px;margin:20px 0;flex-wrap:wrap">
+            <div style="background:#E8F5E9;padding:20px;border-radius:8px;flex:1;text-align:center">
+              <div style="font-size:32px;font-weight:bold;color:#2E7D32">{checkins_today}</div>
+              <div>Check-ins Today</div>
+            </div>
+            <div style="background:#FFEBEE;padding:20px;border-radius:8px;flex:1;text-align:center">
+              <div style="font-size:32px;font-weight:bold;color:#C62828">{checkouts_today}</div>
+              <div>Checkouts Today</div>
+            </div>
+            <div style="background:#E3F2FD;padding:20px;border-radius:8px;flex:1;text-align:center">
+              <div style="font-size:32px;font-weight:bold;color:#1565C0">{active}</div>
+              <div>Currently Occupied</div>
+            </div>
+          </div>
+          <p><strong>Yesterday's Revenue:</strong> Rs. {revenue:.2f}</p>
+        </div></body></html>"""
+        send_email(db, admin_email, subject, body, event_type="daily_summary")
+        logger.info("Daily summary email sent")
+    except Exception as e:
+        logger.error(f"Daily summary job failed: {e}")
+    finally:
+        db.close()
+
+
+def retry_failed_alerts():
+    """Every 15 min: Retry failed alerts up to 3 times."""
+    db = get_db_session()
+    try:
+        from ..models import Alert, AlertStatus, AlertType
+        from .alert_service import send_sms, send_email
+
+        failed = db.query(Alert).filter(
+            Alert.status == AlertStatus.failed,
+            Alert.retry_count < 3
+        ).all()
+
+        for alert in failed:
+            alert.retry_count += 1
+            try:
+                if alert.alert_type == AlertType.sms:
+                    send_sms(db, alert.recipient, alert.message_content,
+                             alert.checkin_id, alert.customer_id, alert.event_type)
+                else:
+                    send_email(db, alert.recipient, "Resent Alert", alert.message_content,
+                               alert.checkin_id, alert.customer_id, alert.event_type)
+            except Exception:
+                pass
+
+        logger.info(f"Retry job processed {len(failed)} failed alerts")
+    except Exception as e:
+        logger.error(f"Alert retry job failed: {e}")
+    finally:
+        db.close()
+
+
+def backup_database():
+    """Daily at 2 AM: Backup PostgreSQL database."""
+    db = get_db_session()
+    try:
+        from ..models import Setting
+        from .alert_service import get_setting
+        if get_setting(db, "backup_enabled", "true").lower() != "true":
+            return
+
+        backup_dir = "./backups"
+        os.makedirs(backup_dir, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        db_url = os.getenv("DATABASE_URL", "")
+        backup_file = f"{backup_dir}/backup_{timestamp}.sql"
+
+        result = subprocess.run(
+            ["pg_dump", db_url, "-f", backup_file],
+            capture_output=True, text=True, timeout=120
+        )
+        if result.returncode == 0:
+            logger.info(f"Database backup created: {backup_file}")
+        else:
+            logger.error(f"Backup failed: {result.stderr}")
+    except Exception as e:
+        logger.error(f"Backup job failed: {e}")
+    finally:
+        db.close()
+
+
+def start_scheduler():
+    scheduler.add_job(send_checkout_reminders, CronTrigger(hour=10, minute=0), id="checkout_reminder")
+    scheduler.add_job(send_overdue_alerts, CronTrigger(hour=9, minute=0), id="overdue_alert")
+    scheduler.add_job(send_daily_summary, CronTrigger(hour=9, minute=5), id="daily_summary")
+    scheduler.add_job(retry_failed_alerts, CronTrigger(minute="*/15"), id="retry_alerts")
+    scheduler.add_job(backup_database, CronTrigger(hour=2, minute=0), id="db_backup")
+    scheduler.start()
+    logger.info("Scheduler started with all cron jobs")
+
+
+def stop_scheduler():
+    scheduler.shutdown()
