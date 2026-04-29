@@ -2,7 +2,7 @@ name: 🚀 Continuous Deployment to EC2
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   workflow_dispatch:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
             if [ ! -d ".git" ]; then
               git clone https://github.com/rameshreddygovindu5-bit/udumulas-lms.git .
             else
-              git pull origin main
+              git pull origin master
             fi
             
             # Stop existing containers
