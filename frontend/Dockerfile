@@ -5,6 +5,7 @@ WORKDIR /app
 # Build-time configuration (Vite bakes env vars into the bundle)
 ARG VITE_API_URL=/api
 ENV VITE_API_URL=$VITE_API_URL
+ENV NODE_OPTIONS="--max-old-space-size=1536"
 
 # Copy package files
 COPY package*.json ./
