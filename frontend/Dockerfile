@@ -10,7 +10,7 @@ ENV VITE_API_URL=$VITE_API_URL
 COPY package*.json ./
 
 # Install ALL deps (we need devDeps for Vite to build)
-RUN npm ci
+RUN npm install
 
 # Copy source code
 COPY . .
