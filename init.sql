@@ -5,7 +5,7 @@
 -- Create user if it doesn't exist (handled by POSTGRES_USER env var)
 
 -- Grant permissions
-GRANT ALL PRIVILEGES ON DATABASE udumulas_lms TO lms_user;
+GRANT ALL PRIVILEGES ON DATABASE udumulas_lms TO lms;
 
 -- Create extensions if needed
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
