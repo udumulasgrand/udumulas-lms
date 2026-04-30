@@ -25,8 +25,13 @@ const navItems = [
 export default function Layout() {
   const { user, logout, isAdmin } = useAuth()
   const { settings } = useSettings()
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(false) // Default closed for mobile
   const navigate = useNavigate()
+
+  // Close sidebar on navigation (mobile)
+  const handleNavClick = () => {
+    if (window.innerWidth < 1024) setSidebarOpen(false)
+  }
 
   const logoSrc = settings.logo_path?.startsWith('/uploads')
     ? settings.logo_path
@@ -34,26 +39,46 @@ export default function Layout() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#FDF8EE]">
+      {/* Backdrop for mobile */}
+      {sidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className={`${sidebarOpen ? 'w-64' : 'w-16'} flex-shrink-0 bg-navy text-white flex flex-col transition-all duration-300 shadow-xl`}>
+      <aside className={`
+        fixed inset-y-0 left-0 z-50 transform ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
+        lg:relative lg:translate-x-0 transition-all duration-300 ease-in-out
+        ${sidebarOpen ? 'w-64' : 'w-16'} flex-shrink-0 bg-navy text-white flex flex-col shadow-xl
+      `}>
         {/* Logo area */}
-        <div className="p-4 border-b border-white/10 flex items-center gap-3 min-h-[72px]">
-          <img
-            src={logoSrc}
-            alt="Logo"
-            className="w-10 h-10 rounded-full object-cover ring-2 ring-gold flex-shrink-0"
-            onError={e => { e.target.src = '/logo.jpg' }}
-          />
-          {sidebarOpen && (
-            <div className="overflow-hidden">
-              <h1 className="font-display font-bold text-gold text-sm leading-tight line-clamp-1">
-                {settings.hotel_name}
-              </h1>
-              <p className="text-[10px] text-white/50 leading-tight mt-0.5 line-clamp-2">
-                {settings.hotel_tagline}
-              </p>
-            </div>
-          )}
+        <div className="p-4 border-b border-white/10 flex items-center justify-between gap-3 min-h-[72px]">
+          <div className="flex items-center gap-3">
+            <img
+              src={logoSrc}
+              alt="Logo"
+              className="w-10 h-10 rounded-full object-cover ring-2 ring-gold flex-shrink-0"
+              onError={e => { e.target.src = '/logo.jpg' }}
+            />
+            {(sidebarOpen || window.innerWidth >= 1024) && (
+              <div className="overflow-hidden">
+                <h1 className="font-display font-bold text-gold text-sm leading-tight line-clamp-1">
+                  {settings.hotel_name}
+                </h1>
+                <p className="text-[10px] text-white/50 leading-tight mt-0.5 line-clamp-2">
+                  {settings.hotel_tagline}
+                </p>
+              </div>
+            )}
+          </div>
+          <button 
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden text-white/50 hover:text-white"
+          >
+            <X size={20} />
+          </button>
         </div>
 
         {/* Nav */}
@@ -63,6 +88,7 @@ export default function Layout() {
             return (
               <NavLink
                 key={to} to={to}
+                onClick={handleNavClick}
                 className={({ isActive }) =>
                   `flex items-center gap-3 px-4 py-3 mx-2 rounded-lg transition-all duration-200 text-sm font-medium mb-1 ${
                     isActive
@@ -72,7 +98,7 @@ export default function Layout() {
                 }
               >
                 <Icon size={18} className="flex-shrink-0" />
-                {sidebarOpen && <span>{label}</span>}
+                {(sidebarOpen || window.innerWidth >= 1024) && <span>{label}</span>}
               </NavLink>
             )
           })}
@@ -80,7 +106,7 @@ export default function Layout() {
 
         {/* User info */}
         <div className="p-4 border-t border-white/10">
-          {sidebarOpen ? (
+          {(sidebarOpen || window.innerWidth >= 1024) ? (
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-full bg-gold/30 flex items-center justify-center flex-shrink-0">
                 <span className="text-gold font-bold text-sm">
@@ -109,21 +135,21 @@ export default function Layout() {
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top bar */}
-        <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-4 shadow-sm">
+        <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-4 shadow-sm h-[72px]">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="text-navy/60 hover:text-navy transition-colors"
+            className="text-navy/60 hover:text-navy transition-colors p-1"
           >
-            {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+            {sidebarOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
           <div className="flex-1" />
-          <span className="text-xs text-gray-400 font-body">
+          <span className="hidden sm:block text-xs text-gray-400 font-body">
             {new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
           </span>
         </header>
 
         {/* Page content */}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           <Outlet />
         </main>
       </div>
