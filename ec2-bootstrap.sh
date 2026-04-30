@@ -26,6 +26,8 @@ echo ">> [1/6] Updating system packages..."
 sudo apt-get update -y
 sudo apt-get install -y curl ca-certificates gnupg lsb-release ufw rsync git \
                         nginx certbot python3-certbot-nginx
+sudo systemctl stop nginx
+sudo systemctl disable nginx
 
 # 2. Install Docker (official)
 if ! command -v docker > /dev/null 2>&1; then
