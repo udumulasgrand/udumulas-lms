@@ -145,4 +145,28 @@ export const importAPI = {
   process: fd => axiosInst.post("/import/process", fd, { headers: { "Content-Type": "multipart/form-data" } }),
 };
 
+export const agenciesAPI = {
+  list:                  ()       => axiosInst.get("/agencies"),
+  get:                   id       => axiosInst.get(`/agencies/${id}`),
+  create:                body     => axiosInst.post("/agencies", body),
+  update:                (id, b)  => axiosInst.put(`/agencies/${id}`, b),
+  setStatus:             (id, s)  => axiosInst.put(`/agencies/${id}/status`, { status: s }),
+  regenerateSecret:      id       => axiosInst.post(`/agencies/${id}/regenerate-secret`),
+  regenerateWebhookSec:  id       => axiosInst.post(`/agencies/${id}/regenerate-webhook-secret`),
+  apiCalls:              (id, p)  => axiosInst.get(`/agencies/${id}/api-calls`, { params: p }),
+  bookings:              (id, p)  => axiosInst.get(`/agencies/${id}/bookings`, { params: p }),
+};
+
+export const bookingsAPI = {
+  list:             p             => axiosInst.get("/bookings", { params: p }),
+  get:              id            => axiosInst.get(`/bookings/${id}`),
+  upcomingArrivals: (days = 7)    => axiosInst.get("/bookings/upcoming-arrivals", { params: { days } }),
+  create:           body          => axiosInst.post("/bookings", body),
+  cancel:           (id, body)    => axiosInst.put(`/bookings/${id}/cancel`, body),
+};
+
+export const auditAPI = {
+  list: p => axiosInst.get("/audit", { params: p }),
+};
+
 export default axiosInst;

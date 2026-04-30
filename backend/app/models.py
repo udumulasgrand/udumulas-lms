@@ -1,5 +1,5 @@
 from sqlalchemy import (Column, Integer, String, Text, DateTime, Date, Numeric,
-                        TIMESTAMP, Boolean, Enum, ForeignKey, func, Index)
+                        Boolean, Enum, ForeignKey, func, Index)
 from sqlalchemy.orm import relationship
 from .database import Base
 import enum
@@ -49,6 +49,8 @@ class AlertEvent(str, enum.Enum):
     overdue = "overdue"
     custom = "custom"
     daily_summary = "daily_summary"
+    booking = "booking"
+    booking_cancelled = "booking_cancelled"
 
 
 class AlertStatus(str, enum.Enum):
@@ -64,6 +66,34 @@ class IDType(str, enum.Enum):
     voter_id = "voter_id"
     passport = "passport"
     pan = "pan"
+
+
+class BookingStatus(str, enum.Enum):
+    pending = "pending"
+    confirmed = "confirmed"
+    checked_in = "checked_in"
+    completed = "completed"
+    cancelled = "cancelled"
+    no_show = "no_show"
+
+
+class BookingSource(str, enum.Enum):
+    walk_in = "walk_in"
+    direct = "direct"
+    agency = "agency"
+    corporate = "corporate"
+
+
+class AgencyStatus(str, enum.Enum):
+    active = "active"
+    suspended = "suspended"
+    revoked = "revoked"
+
+
+class WebhookStatus(str, enum.Enum):
+    pending = "pending"
+    delivered = "delivered"
+    failed = "failed"
 
 
 class User(Base):
@@ -107,10 +137,12 @@ class Customer(Base):
     blacklist_reason = Column(Text)
     imported_from_excel = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True)
+    sms_opt_in = Column(Boolean, default=True)
     created_at = Column(DateTime, default=func.now())
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
 
     checkins = relationship("Checkin", back_populates="customer")
+    bookings = relationship("Booking", back_populates="customer")
     alerts = relationship("Alert", back_populates="customer")
 
     __table_args__ = (
@@ -130,12 +162,14 @@ class Room(Base):
     has_ac = Column(Boolean, nullable=False, default=False)
     base_tariff = Column(Numeric(10, 2), nullable=False)
     max_occupancy = Column(Integer, default=2)
-    amenities = Column(Text)  # JSON string
+    amenities = Column(Text)
     status = Column(Enum(RoomStatus), default=RoomStatus.available)
     is_active = Column(Boolean, default=True)
     description = Column(Text)
+    housekeeping_clean = Column(Boolean, default=True)
 
     checkins = relationship("Checkin", back_populates="room")
+    bookings = relationship("Booking", back_populates="room")
 
     __table_args__ = (
         Index("ix_rooms_status", "status"),
@@ -148,6 +182,7 @@ class Checkin(Base):
     checkin_id = Column(Integer, primary_key=True, autoincrement=True)
     customer_id = Column(Integer, ForeignKey("customers.customer_id"), nullable=False)
     room_id = Column(Integer, ForeignKey("rooms.room_id"), nullable=False)
+    booking_id = Column(Integer, ForeignKey("bookings.booking_id"), nullable=True)
     checkin_datetime = Column(DateTime, nullable=False, default=func.now())
     expected_checkout = Column(Date)
     actual_checkout = Column(DateTime)
@@ -162,12 +197,14 @@ class Checkin(Base):
     payment_mode = Column(Enum(PaymentMode))
     status = Column(Enum(CheckinStatus), default=CheckinStatus.active)
     special_notes = Column(Text)
+    sms_alert_preference = Column(String(3), default="yes")
     checked_in_by = Column(Integer, ForeignKey("users.user_id"))
     checked_out_by = Column(Integer, ForeignKey("users.user_id"))
     created_at = Column(DateTime, default=func.now())
 
     customer = relationship("Customer", back_populates="checkins")
     room = relationship("Room", back_populates="checkins")
+    booking = relationship("Booking", back_populates="checkin", foreign_keys=[booking_id])
     checkin_staff = relationship("User", foreign_keys=[checked_in_by], back_populates="checkins_done")
     checkout_staff = relationship("User", foreign_keys=[checked_out_by], back_populates="checkouts_done")
     invoice = relationship("Invoice", back_populates="checkin", uselist=False)
@@ -214,6 +251,7 @@ class Alert(Base):
     alert_id = Column(Integer, primary_key=True, autoincrement=True)
     checkin_id = Column(Integer, ForeignKey("checkins.checkin_id"), nullable=True)
     customer_id = Column(Integer, ForeignKey("customers.customer_id"), nullable=True)
+    booking_id = Column(Integer, ForeignKey("bookings.booking_id"), nullable=True)
     alert_type = Column(Enum(AlertType), nullable=False)
     event_type = Column(Enum(AlertEvent), nullable=False)
     recipient = Column(String(100), nullable=False)
@@ -229,6 +267,7 @@ class Alert(Base):
 
     __table_args__ = (
         Index("ix_alerts_checkin_type", "checkin_id", "alert_type"),
+        Index("ix_alerts_status_retry", "status", "retry_count"),
     )
 
 
@@ -253,3 +292,146 @@ class LoginAttempt(Base):
     ip_address = Column(String(45))
     success = Column(Boolean, default=False)
     attempted_at = Column(DateTime, default=func.now())
+
+
+# ════════════════════════════════════════════════════════════════════
+#  AGENCY / PARTNER INTEGRATION (Goibibo, MakeMyTrip, Booking.com etc.)
+# ════════════════════════════════════════════════════════════════════
+class Agency(Base):
+    """A travel-agency / OTA partner. Each gets an api_key + api_secret."""
+    __tablename__ = "agencies"
+
+    agency_id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(100), nullable=False)
+    code = Column(String(30), unique=True, nullable=False)
+    contact_email = Column(String(100), nullable=False)
+    contact_phone = Column(String(15))
+    contact_person = Column(String(100))
+    address = Column(Text)
+    website = Column(String(200))
+
+    api_key = Column(String(64), unique=True, nullable=False, index=True)
+    api_secret_hash = Column(String(255), nullable=False)
+
+    webhook_url = Column(String(300))
+    webhook_secret = Column(String(64))
+
+    commission_pct = Column(Numeric(5, 2), default=10.00)
+    rate_markup_pct = Column(Numeric(5, 2), default=0.00)
+    allowed_room_types = Column(String(200), default="deluxe_ac,ac,non_ac,house")
+    daily_booking_limit = Column(Integer, default=0)
+    max_advance_days = Column(Integer, default=180)
+
+    total_bookings = Column(Integer, default=0)
+    total_revenue = Column(Numeric(12, 2), default=0)
+
+    status = Column(Enum(AgencyStatus), default=AgencyStatus.active)
+    last_used_at = Column(DateTime)
+    created_at = Column(DateTime, default=func.now())
+    created_by = Column(Integer, ForeignKey("users.user_id"))
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+    bookings = relationship("Booking", back_populates="agency")
+    api_calls = relationship("AgencyApiCall", back_populates="agency", cascade="all, delete-orphan")
+
+    __table_args__ = (Index("ix_agency_status", "status"),)
+
+
+class AgencyApiCall(Base):
+    __tablename__ = "agency_api_calls"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    agency_id = Column(Integer, ForeignKey("agencies.agency_id"), nullable=False)
+    method = Column(String(10), nullable=False)
+    path = Column(String(255), nullable=False)
+    ip_address = Column(String(45))
+    status_code = Column(Integer)
+    response_ms = Column(Integer)
+    error_message = Column(Text)
+    request_id = Column(String(40))
+    called_at = Column(DateTime, default=func.now(), index=True)
+
+    agency = relationship("Agency", back_populates="api_calls")
+
+
+class Booking(Base):
+    """A reservation (intent to stay). Walk-ins also create one for unified reporting."""
+    __tablename__ = "bookings"
+
+    booking_id = Column(Integer, primary_key=True, autoincrement=True)
+    booking_ref = Column(String(20), unique=True, nullable=False, index=True)
+
+    source = Column(Enum(BookingSource), default=BookingSource.direct, nullable=False)
+    agency_id = Column(Integer, ForeignKey("agencies.agency_id"), nullable=True)
+    agency_booking_ref = Column(String(60))
+
+    customer_id = Column(Integer, ForeignKey("customers.customer_id"), nullable=True)
+    guest_name = Column(String(100), nullable=False)
+    guest_phone = Column(String(15), nullable=False)
+    guest_email = Column(String(100))
+
+    room_id = Column(Integer, ForeignKey("rooms.room_id"), nullable=True)
+    room_type_requested = Column(Enum(RoomType), nullable=False)
+    checkin_date = Column(Date, nullable=False)
+    checkout_date = Column(Date, nullable=False)
+    nights = Column(Integer, nullable=False)
+    adults = Column(Integer, default=1)
+    children = Column(Integer, default=0)
+
+    tariff_per_night = Column(Numeric(10, 2), nullable=False)
+    total_amount = Column(Numeric(10, 2), nullable=False)
+    commission_amount = Column(Numeric(10, 2), default=0)
+    payment_status = Column(String(20), default="unpaid")
+
+    status = Column(Enum(BookingStatus), default=BookingStatus.pending, nullable=False)
+    cancelled_at = Column(DateTime)
+    cancellation_reason = Column(Text)
+    special_requests = Column(Text)
+
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    created_by_user_id = Column(Integer, ForeignKey("users.user_id"), nullable=True)
+
+    customer = relationship("Customer", back_populates="bookings")
+    room = relationship("Room", back_populates="bookings")
+    agency = relationship("Agency", back_populates="bookings")
+    checkin = relationship("Checkin", back_populates="booking", uselist=False, foreign_keys="Checkin.booking_id")
+
+    __table_args__ = (
+        Index("ix_bookings_dates", "checkin_date", "checkout_date"),
+        Index("ix_bookings_status", "status"),
+        Index("ix_bookings_agency", "agency_id", "status"),
+    )
+
+
+class WebhookDelivery(Base):
+    __tablename__ = "webhook_deliveries"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    agency_id = Column(Integer, ForeignKey("agencies.agency_id"), nullable=False)
+    booking_id = Column(Integer, ForeignKey("bookings.booking_id"), nullable=True)
+    event_type = Column(String(50), nullable=False)
+    payload = Column(Text, nullable=False)
+    status = Column(Enum(WebhookStatus), default=WebhookStatus.pending)
+    response_code = Column(Integer)
+    response_body = Column(Text)
+    attempt_count = Column(Integer, default=0)
+    last_attempt_at = Column(DateTime)
+    created_at = Column(DateTime, default=func.now())
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    actor_user_id = Column(Integer, ForeignKey("users.user_id"), nullable=True)
+    actor_username = Column(String(50))
+    actor_type = Column(String(20), default="user")
+    action = Column(String(80), nullable=False)
+    entity_type = Column(String(50))
+    entity_id = Column(Integer)
+    details = Column(Text)
+    ip_address = Column(String(45))
+    created_at = Column(DateTime, default=func.now(), index=True)
+
+    __table_args__ = (Index("ix_audit_action_time", "action", "created_at"),)

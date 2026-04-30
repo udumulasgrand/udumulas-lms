@@ -15,8 +15,10 @@ import Checkins from './pages/Checkins'
 import Alerts from './pages/Alerts'
 import Reports from './pages/Reports'
 import Import from './pages/Import'
-import Settings from './pages/Settings'
 import Users from './pages/Users'
+import Settings from './pages/Settings'
+import Bookings from './pages/Bookings'
+import Agencies from './pages/Agencies'
 
 function ProtectedRoute({ children, adminOnly = false }) {
   const { user, loading } = useAuth()
@@ -24,7 +26,7 @@ function ProtectedRoute({ children, adminOnly = false }) {
     <div className="flex items-center justify-center min-h-screen bg-[#FDF8EE]">
       <div className="text-center">
         <div className="w-16 h-16 border-4 border-navy border-t-gold rounded-full animate-spin mx-auto mb-4"/>
-        <p className="text-navy font-playfair text-lg">Loading…</p>
+        <p className="text-navy font-display text-lg">Loading...</p>
       </div>
     </div>
   )
@@ -44,11 +46,13 @@ function AppRoutes() {
         <Route path="/rooms" element={<Rooms />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/checkins" element={<Checkins />} />
+        <Route path="/bookings" element={<Bookings />} />
+        <Route path="/agencies" element={<ProtectedRoute adminOnly><Agencies /></ProtectedRoute>} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/import" element={<Import />} />
-        <Route path="/settings" element={<Settings />} />
         <Route path="/users" element={<ProtectedRoute adminOnly><Users /></ProtectedRoute>} />
+        <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

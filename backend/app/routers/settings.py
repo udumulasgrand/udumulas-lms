@@ -160,34 +160,3 @@ def get_invoice_details(checkin_id: int, db: Session = Depends(get_db),
             "gst_number": gst_number.setting_value if gst_number else "",
         }
     }
-
-
-@router.post("/test-alert")
-def test_alert(body: dict, db: Session = Depends(get_db), current_user=Depends(require_admin)):
-    """Send a test SMS or email using current settings."""
-    from ..services.alert_service import send_sms, send_email, is_sms_enabled, is_email_enabled
-    channel = body.get("channel", "email")
-
-    admin_email = None
-    admin_phone = None
-    s_email = db.query(Setting).filter(Setting.setting_key == "admin_email").first()
-    s_phone = db.query(Setting).filter(Setting.setting_key == "admin_phone").first()
-    if s_email:
-        admin_email = s_email.setting_value
-    if s_phone:
-        admin_phone = s_phone.setting_value
-
-    if channel == "sms":
-        if not is_sms_enabled(db):
-            raise HTTPException(status_code=400, detail="SMS is not enabled")
-        if not admin_phone:
-            raise HTTPException(status_code=400, detail="Set admin_phone in settings first")
-        send_sms(db, admin_phone, "Test SMS from Udumula's Grand LMS ✓", None, None, "custom")
-    else:
-        if not is_email_enabled(db):
-            raise HTTPException(status_code=400, detail="Email is not enabled")
-        if not admin_email:
-            raise HTTPException(status_code=400, detail="Set admin_email in settings first")
-        send_email(db, admin_email, "Test Email from LMS", "This is a test notification from Udumula's Grand LMS ✓",
-                   None, None, "custom")
-    return {"success": True, "message": f"Test {channel} sent to configured admin contact"}

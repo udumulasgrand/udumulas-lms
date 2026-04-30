@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Search, LogOut, Calendar, Clock, User, RefreshCw, Filter, Eye, AlertCircle, X, Download } from "lucide-react";
 import { api } from "../services/api";
 import { toast } from "react-toastify";
@@ -46,6 +46,7 @@ export default function Checkins() {
   }, [fetchCheckins]);
 
   const location = useLocation();
+  const navigate = useNavigate();
   const [initialRoom, setInitialRoom] = useState(null);
 
   useEffect(() => {
@@ -61,7 +62,7 @@ export default function Checkins() {
           setInitialRoom(r);
           setShowCheckinModal(true);
           // Clear the URL parameter so refreshing doesn't reopen the modal
-          window.history.replaceState({}, document.title, window.location.pathname);
+          navigate(window.location.pathname, { replace: true });
         } else {
           toast.info(`Room ${roomNum} is not currently available for check-in.`);
         }

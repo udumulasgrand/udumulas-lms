@@ -35,7 +35,7 @@ export default function Alerts() {
       if (typeFilter) params.set("alert_type", typeFilter);
       if (statusFilter) params.set("status", statusFilter);
       const data = await api.get(`/alerts?${params}`);
-      setAlerts(data.alerts || []);
+      setAlerts(data.data || []);
       setTotal(data.total || 0);
     } catch {
       toast.error("Failed to load alerts");
@@ -107,10 +107,10 @@ export default function Alerts() {
       {/* Stats Cards */}
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <StatCard label="Total Sent" value={stats.total ?? 0} icon={<Bell size={18} />} color="blue" />
-          <StatCard label="Delivered" value={stats.sent ?? 0} icon={<CheckCircle size={18} />} color="green" />
-          <StatCard label="Failed" value={stats.failed ?? 0} icon={<XCircle size={18} />} color="red" />
-          <StatCard label="Skipped" value={stats.skipped ?? 0} icon={<AlertTriangle size={18} />} color="amber" />
+          <StatCard label="Total Sent" value={stats.reduce((a, b) => a + b.count, 0)} icon={<Bell size={18} />} color="blue" />
+          <StatCard label="Delivered" value={stats.filter(s => s.status === "sent").reduce((a, b) => a + b.count, 0)} icon={<CheckCircle size={18} />} color="green" />
+          <StatCard label="Failed" value={stats.filter(s => s.status === "failed").reduce((a, b) => a + b.count, 0)} icon={<XCircle size={18} />} color="red" />
+          <StatCard label="Skipped" value={stats.filter(s => s.status === "skipped").reduce((a, b) => a + b.count, 0)} icon={<AlertTriangle size={18} />} color="amber" />
         </div>
       )}
 
@@ -196,7 +196,7 @@ export default function Alerts() {
                       </span>
                     </td>
                     <td className="px-6 py-4">
-                      <ChannelBadge channel={alert.channel} />
+                      <ChannelBadge channel={alert.alert_type} />
                     </td>
                     <td className="px-6 py-4">
                       <p className="text-sm text-gray-800">{alert.recipient || "—"}</p>

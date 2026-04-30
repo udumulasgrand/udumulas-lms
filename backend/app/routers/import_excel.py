@@ -62,8 +62,9 @@ def download_template(db: Session = Depends(get_db), current_user=Depends(get_cu
     wb.save(stream)
     stream.seek(0)
 
-    return Response(
-        content=stream.read(),
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(
+        stream,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=customer_import_template.xlsx"}
     )
@@ -114,7 +115,6 @@ async def preview_excel(file: UploadFile = File(...),
     }
 
 
-@router.post("/execute")
 @router.post("/process")
 async def process_import(
     file: UploadFile = File(...),

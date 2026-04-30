@@ -2,56 +2,32 @@
 __pycache__/
 *.pyc
 *.pyo
-*.pyd
-venv/
-.venv/
-env/
 *.egg-info/
-.eggs/
-dist/
-build/
+.venv/
+venv/
 
-# Database files (never commit)
+# Node / Vite
+node_modules/
+dist/
+.vite/
+
+# Env / secrets
+.env
+.env.local
+.env.production
+*.pem
+*.key
+ec2_key
+
+# DB / runtime
 *.db
 *.sqlite
-*.sqlite3
-
-# Environment & secrets
-.env
-!.env.example
-*.key
-*.pem
-
-# Node
-node_modules/
-frontend/dist/
-
-# Logs
-*.log
-logs/
-backend/logs/*.log
+backend/uploads/
+backend/logs/
+backend/backups/
 
 # IDE
-.idea/
 .vscode/
-.zencoder/
-*.iml
-*.swp
+.idea/
 .DS_Store
-Thumbs.db
-
-# Uploads (runtime data)
-backend/uploads/id_proofs/*
-backend/uploads/backups/*
-!backend/uploads/.gitkeep
-
-# Debug scripts
-brute_db.py
-check_db.py
-check_status.py
-check_users.py
-fix_db.py
-inspect_types.py
-test_*.py
-reset_admin.py
-unlock_account.py
+.zencoder/

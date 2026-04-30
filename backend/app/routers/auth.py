@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from typing import Optional
 from datetime import datetime, timedelta
 from ..database import get_db
 from ..models import User, LoginAttempt
@@ -19,8 +18,7 @@ class LoginRequest(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    old_password: Optional[str] = None
-    current_password: Optional[str] = None
+    old_password: str
     new_password: str
 
 
@@ -95,8 +93,7 @@ def get_me(current_user: User = Depends(get_current_user)):
 @router.put("/change-password")
 def change_password(body: ChangePasswordRequest, current_user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
-    pwd = body.current_password or body.old_password
-    if not pwd or not verify_password(pwd, current_user.password_hash):
+    if not verify_password(body.old_password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     if len(body.new_password) < 8:
         raise HTTPException(status_code=400, detail="Password must be at least 8 characters")

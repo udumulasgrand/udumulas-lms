@@ -4,7 +4,8 @@ import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import {
   LayoutDashboard, BedDouble, Users, LogIn, Bell, BarChart2,
-  Upload, Settings, Menu, X, LogOut, ChevronRight, Shield
+  Upload, Settings, Menu, X, LogOut, ChevronRight, Shield,
+  Calendar, Building2
 } from 'lucide-react'
 
 const navItems = [
@@ -12,6 +13,8 @@ const navItems = [
   { to: '/rooms', icon: BedDouble, label: 'Rooms' },
   { to: '/customers', icon: Users, label: 'Customers' },
   { to: '/checkins', icon: LogIn, label: 'Check-ins' },
+  { to: '/bookings', icon: Calendar, label: 'Bookings' },
+  { to: '/agencies', icon: Building2, label: 'Partners', adminOnly: true },
   { to: '/alerts', icon: Bell, label: 'Alerts' },
   { to: '/reports', icon: BarChart2, label: 'Reports' },
   { to: '/import', icon: Upload, label: 'Import' },

@@ -4,6 +4,7 @@ import { toast } from 'react-toastify'
 import { BedDouble, Wifi, Thermometer, Tv, RefreshCw, Filter } from 'lucide-react'
 import CheckinModal from '../components/checkins/CheckinModal'
 import RoomDetailModal from '../components/rooms/RoomDetailModal'
+import AddRoomModal from '../components/rooms/AddRoomModal'
 import { useLocation } from 'react-router-dom'
 
 const STATUS_CONFIG = {
@@ -26,6 +27,7 @@ export default function Rooms() {
   const [floorFilter, setFloorFilter] = useState('all')
   const [checkinModal, setCheckinModal] = useState(null)  // room to checkin
   const [detailModal, setDetailModal] = useState(null)    // occupied room
+  const [showAddModal, setShowAddModal] = useState(false)
   const location = useLocation()
 
   const fetchRooms = useCallback(async () => {
@@ -73,9 +75,14 @@ export default function Rooms() {
             {rooms.length} rooms · {statCounts.available || 0} available · {statCounts.occupied || 0} occupied
           </p>
         </div>
-        <button onClick={fetchRooms} className="btn-outline flex items-center gap-2 text-sm">
-          <RefreshCw size={14} /> Refresh
-        </button>
+        <div className="flex items-center gap-3">
+          <button className="btn-gold flex items-center gap-2 text-sm" onClick={() => setShowAddModal(true)}>
+            + Add Room
+          </button>
+          <button onClick={fetchRooms} className="btn-outline flex items-center gap-2 text-sm">
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
       </div>
 
       {/* Legend */}
@@ -190,6 +197,14 @@ export default function Rooms() {
           room={detailModal}
           onClose={() => setDetailModal(null)}
           onCheckout={() => { setDetailModal(null); fetchRooms() }}
+        />
+      )}
+
+      {/* Add Room Modal */}
+      {showAddModal && (
+        <AddRoomModal
+          onClose={() => setShowAddModal(false)}
+          onSuccess={() => { setShowAddModal(false); fetchRooms() }}
         />
       )}
     </div>

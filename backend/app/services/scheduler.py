@@ -223,14 +223,52 @@ def backup_database():
         db.close()
 
 
+def retry_pending_webhooks_job():
+    """Every 5 min: dispatch any pending webhooks to partners."""
+    db = get_db_session()
+    try:
+        from .webhook_service import retry_pending_webhooks
+        n = retry_pending_webhooks(db)
+        if n:
+            logger.info(f"Webhook retry processed {n} deliveries")
+    except Exception as e:
+        logger.error(f"Webhook retry job failed: {e}")
+    finally:
+        db.close()
+
+
+def mark_no_shows():
+    """Daily at 11 PM: mark confirmed bookings whose checkin_date has passed without arrival as no_show."""
+    db = get_db_session()
+    try:
+        from ..models import Booking, BookingStatus
+        from datetime import date
+        today = date.today()
+        rows = (db.query(Booking)
+                .filter(Booking.status == BookingStatus.confirmed,
+                        Booking.checkin_date < today)
+                .all())
+        for b in rows:
+            b.status = BookingStatus.no_show
+        if rows:
+            db.commit()
+            logger.info(f"Marked {len(rows)} bookings as no_show")
+    except Exception as e:
+        logger.error(f"No-show job failed: {e}")
+    finally:
+        db.close()
+
+
 def start_scheduler():
     scheduler.add_job(send_checkout_reminders, CronTrigger(hour=10, minute=0), id="checkout_reminder")
     scheduler.add_job(send_overdue_alerts, CronTrigger(hour=9, minute=0), id="overdue_alert")
     scheduler.add_job(send_daily_summary, CronTrigger(hour=9, minute=5), id="daily_summary")
     scheduler.add_job(retry_failed_alerts, CronTrigger(minute="*/15"), id="retry_alerts")
+    scheduler.add_job(retry_pending_webhooks_job, CronTrigger(minute="*/5"), id="retry_webhooks")
+    scheduler.add_job(mark_no_shows, CronTrigger(hour=23, minute=0), id="mark_no_shows")
     scheduler.add_job(backup_database, CronTrigger(hour=2, minute=0), id="db_backup")
     scheduler.start()
-    logger.info("Scheduler started with all cron jobs")
+    logger.info("Scheduler started with all cron jobs (incl. webhook retry + no-show)")
 
 
 def stop_scheduler():

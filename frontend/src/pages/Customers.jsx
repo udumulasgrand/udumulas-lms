@@ -126,9 +126,14 @@ export default function Customers() {
           </div>
           <div className="flex items-center justify-between text-xs text-gray-500">
             <span>{total} customers found</span>
-            <button onClick={fetchCustomers} className="flex items-center gap-1 hover:text-navy">
-              <RefreshCw size={12} /> Refresh
-            </button>
+            <div className="flex items-center gap-3">
+              <button onClick={() => setShowEdit(true)} className="flex items-center gap-1 text-gold hover:text-navy font-bold">
+                + New Customer
+              </button>
+              <button onClick={fetchCustomers} className="flex items-center gap-1 hover:text-navy">
+                <RefreshCw size={12} /> Refresh
+              </button>
+            </div>
           </div>
         </div>
 
@@ -436,13 +441,14 @@ function BlacklistButton({ customer, onToggle, loading }) {
   );
 }
 
-function EditCustomerModal({ customer, onClose, onSuccess }) {
+function EditCustomerModal({ customer = {}, onClose, onSuccess }) {
   const [form, setForm] = useState({
-    first_name: customer.first_name,
-    last_name: customer.last_name,
+    first_name: customer.first_name || "",
+    last_name: customer.last_name || "",
     email: customer.email || "",
     nationality: customer.nationality || "Indian",
     gender: customer.gender || "",
+    phone: customer.phone || "",
     address: customer.address || "",
   });
   const [step, setStep] = useState('form');
@@ -460,11 +466,17 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
         ...form, 
         gender: form.gender === "" ? null : form.gender 
       };
-      await customersAPI.update(customer.customer_id, data);
-      toast.success("Guest details updated");
-      onSuccess({ ...customer, ...data });
-    } catch {
-      toast.error("Update failed");
+      if (customer.customer_id) {
+        await customersAPI.update(customer.customer_id, data);
+        toast.success("Guest details updated");
+        onSuccess({ ...customer, ...data });
+      } else {
+        const res = await customersAPI.create(data);
+        toast.success("New guest added");
+        onSuccess(res.data);
+      }
+    } catch (err) {
+      toast.error(err.message || "Operation failed");
     } finally {
       setLoading(false);
     }
@@ -504,14 +516,26 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
               />
             </div>
           </div>
-          <div>
-            <label className="text-xs font-bold text-gray-500 uppercase">Email</label>
-            <input
-              type="email"
-              className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
-              value={form.email}
-              onChange={e => setForm({ ...form, email: e.target.value })}
-            />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">Phone</label>
+              <input
+                type="text"
+                required
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                value={form.phone}
+                onChange={e => setForm({ ...form, phone: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">Email</label>
+              <input
+                type="email"
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                value={form.email}
+                onChange={e => setForm({ ...form, email: e.target.value })}
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>

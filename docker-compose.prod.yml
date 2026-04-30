@@ -1,0 +1,75 @@
+# Production docker-compose for EC2.
+# Reads env from .env.production (DATABASE_URL, JWT_SECRET_KEY, CORS_ORIGINS, etc.)
+# Started by the GitHub Actions workflow on every push to main.
+#
+# Run manually with:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+
+services:
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-udumulas_lms}
+    volumes:
+      - lms_pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"   # only accessible locally; not exposed publicly
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lms}"]
+      interval: 10s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin@1234}
+      TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - lms_uploads:/app/uploads
+      - lms_logs:/app/logs
+      - lms_backups:/app/backups
+    expose:
+      - "8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+    restart: unless-stopped
+    expose:
+      - "80"
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      - frontend
+      - backend
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/certs:/etc/letsencrypt:ro
+      - lms_uploads:/var/www/uploads:ro
+    ports:
+      - "80:80"
+      - "443:443"
+
+volumes:
+  lms_pgdata:
+  lms_uploads:
+  lms_logs:
+  lms_backups:

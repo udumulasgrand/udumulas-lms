@@ -55,6 +55,17 @@ def get_summary_report(from_date: Optional[str] = None, to_date: Optional[str] =
     
     avg_rev_per_night = (float(total_revenue) / room_nights) if room_nights else 0
 
+    # Compute best room type by revenue in window
+    best_row = (db.query(Room.room_type, func.sum(Checkin.total_amount).label("rev"))
+                .join(Checkin)
+                .filter(Checkin.checkin_datetime >= from_dt,
+                        Checkin.checkin_datetime <= to_dt,
+                        Checkin.total_amount.isnot(None))
+                .group_by(Room.room_type)
+                .order_by(func.sum(Checkin.total_amount).desc())
+                .first())
+    best_room_type = (best_row[0].replace("_", " ").upper() if best_row and best_row[0] else "—")
+
     return {
         "total_revenue": float(total_revenue),
         "checkins_count": checkins_count,
@@ -63,7 +74,7 @@ def get_summary_report(from_date: Optional[str] = None, to_date: Optional[str] =
         "occupied_room_nights": int(room_nights),
         "avg_occupancy": round(avg_occupancy, 1),
         "avg_revenue_per_night": round(avg_rev_per_night, 2),
-        "best_room_type": "Deluxe AC" # Simplified
+        "best_room_type": best_room_type
     }
 
 
@@ -384,18 +395,65 @@ def export_report(
             ws.cell(row=row_idx, column=9, value="Yes" if c.is_vip else "No")
             ws.cell(row=row_idx, column=10, value=c.created_at.strftime("%d/%m/%Y") if c.created_at else "")
 
-    # Auto-fit columns
-    for col in ws.columns:
-        max_len = max(len(str(cell.value or "")) for cell in col) + 2
-        ws.column_dimensions[col[0].column_letter].width = min(max_len, 30)
+    if format == "pdf":
+        try:
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib import colors
+            from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib.units import mm
+            
+            buf = io.BytesIO()
+            doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=15*mm, leftMargin=15*mm, topMargin=15*mm, bottomMargin=15*mm)
+            styles = getSampleStyleSheet()
+            story = []
+            
+            title = Paragraph(f"<b>{ws.title}</b>", ParagraphStyle("h1", fontSize=16, fontName="Helvetica-Bold", alignment=1))
+            story.append(title)
+            story.append(Spacer(1, 10*mm))
+            
+            # Extract data from openpyxl worksheet
+            data = []
+            for row in ws.iter_rows(values_only=True):
+                data.append([str(cell) if cell is not None else "" for cell in row])
+                
+            if data:
+                # Calculate column widths to fit A4 width (approx 180mm)
+                num_cols = len(data[0])
+                col_width = 180 * mm / num_cols
+                
+                tbl = Table(data, colWidths=[col_width] * num_cols)
+                tbl.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B2A4A")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                    ("PADDING", (0, 0), (-1, -1), 4),
+                    ("WORDWRAP", (0, 0), (-1, -1), True),
+                ]))
+                story.append(tbl)
+            
+            doc.build(story)
+            buf.seek(0)
+            filename = f"{report}_report_{date.today().isoformat()}.pdf"
+            from fastapi.responses import StreamingResponse
+            return StreamingResponse(
+                buf,
+                media_type="application/pdf",
+                headers={"Content-Disposition": f"attachment; filename={filename}"}
+            )
+        except ImportError:
+            pass # Fall back to excel if reportlab is not available
 
     stream = io.BytesIO()
     wb.save(stream)
     stream.seek(0)
 
     filename = f"{report}_report_{date.today().isoformat()}.xlsx"
-    return Response(
-        content=stream.read(),
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(
+        stream,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )

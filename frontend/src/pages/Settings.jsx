@@ -306,7 +306,7 @@ export default function Settings() {
                       <div className="pl-4 border-l-2 border-purple-100 grid grid-cols-2 gap-4">
                         <SettingInput label="SMTP Host" value={s("smtp_host")} onChange={v => updateSetting("smtp_host", v)} disabled={!isAdmin} />
                         <SettingInput label="SMTP Port" type="number" value={s("smtp_port")} onChange={v => updateSetting("smtp_port", v)} disabled={!isAdmin} />
-                        <SettingInput label="SMTP Username" value={s("smtp_user")} onChange={v => updateSetting("smtp_user", v)} disabled={!isAdmin} />
+                        <SettingInput label="SMTP Username" value={s("smtp_username")} onChange={v => updateSetting("smtp_username", v)} disabled={!isAdmin} />
                         <SecretInput label="SMTP Password" settingKey="smtp_password" value={s("smtp_password")} onChange={v => updateSetting("smtp_password", v)} showSecrets={showSecrets} setShowSecrets={setShowSecrets} disabled={!isAdmin} />
                         <SettingInput label="From Name" value={s("email_from_name")} onChange={v => updateSetting("email_from_name", v)} disabled={!isAdmin} />
                         <SettingInput label="From Email" type="email" value={s("email_from_address")} onChange={v => updateSetting("email_from_address", v)} disabled={!isAdmin} />
