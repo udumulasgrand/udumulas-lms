@@ -60,10 +60,11 @@
 /* Toast overrides */
 .Toastify__toast { border-radius: 10px !important; font-family: 'DM Sans', sans-serif !important; }
 
-/* Table */
-.data-table { @apply w-full text-sm; }
-.data-table th { @apply bg-navy text-white text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide; }
-.data-table td { @apply px-4 py-3 border-b border-gray-100; }
+/* Table Responsiveness */
+.table-container { @apply w-full overflow-x-auto shadow-sm rounded-xl border border-gray-100; }
+.data-table { @apply w-full text-sm min-w-[600px] lg:min-w-0; }
+.data-table th { @apply bg-navy text-white text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide whitespace-nowrap; }
+.data-table td { @apply px-4 py-3 border-b border-gray-100 whitespace-nowrap lg:whitespace-normal; }
 .data-table tr:hover td { @apply bg-amber-50; }
 
 /* Modal backdrop */

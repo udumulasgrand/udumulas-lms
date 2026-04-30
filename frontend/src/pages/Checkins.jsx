@@ -98,21 +98,21 @@ export default function Checkins() {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-playfair text-2xl font-bold text-navy">Check-ins</h1>
           <p className="text-sm text-gray-500 mt-0.5">{total} records found</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex gap-3 w-full sm:w-auto">
           <button
             onClick={fetchCheckins}
-            className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors"
           >
             <RefreshCw size={14} /> Refresh
           </button>
           <button
             onClick={() => setShowCheckinModal(true)}
-            className="btn-gold flex items-center gap-2"
+            className="btn-gold flex-1 sm:flex-none flex items-center justify-center gap-2"
           >
             + New Check-in
           </button>
@@ -164,19 +164,19 @@ export default function Checkins() {
 
       {/* Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
+        <div className="table-container border-none shadow-none rounded-none">
+          <table className="data-table">
             <thead>
-              <tr className="bg-gray-50 border-b border-gray-100">
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Guest</th>
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Room</th>
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Check-in</th>
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Expected Out</th>
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Nights</th>
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Tariff</th>
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Advance</th>
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Status</th>
-                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Actions</th>
+              <tr>
+                <th className="px-6 py-3">Guest</th>
+                <th className="px-6 py-3">Room</th>
+                <th className="px-6 py-3">Check-in</th>
+                <th className="px-6 py-3">Expected Out</th>
+                <th className="px-6 py-3">Nights</th>
+                <th className="px-6 py-3">Tariff</th>
+                <th className="px-6 py-3">Advance</th>
+                <th className="px-6 py-3">Status</th>
+                <th className="px-6 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
