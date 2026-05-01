@@ -214,9 +214,18 @@ def root():
     }
 
 
-@app.get("/health")
-def health():
-    return {"status": "healthy", "service": "Udumula's Grand LMS", "version": "2.0.0"}
+@app.get("/api/health")
+def health(db: Session = Depends(get_db)):
+    try:
+        from sqlalchemy import text
+        db.execute(text("SELECT 1"))
+        return {"status": "healthy", "database": "connected", "version": "2.0.0"}
+    except Exception as e:
+        logger.error(f"Health check failed: {e}")
+        return JSONResponse(
+            status_code=500,
+            content={"status": "unhealthy", "database": "disconnected", "error": str(e)}
+        )
 
 
 @app.exception_handler(Exception)

@@ -83,26 +83,29 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
         run: |
-          echo "Waiting 30s for service to come up..."
-          sleep 30
+          echo "Waiting 45s for services to stabilize..."
+          sleep 45
           
           echo "Checking service status internally on EC2..."
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
               ${EC2_USER}@${EC2_HOST} "cd /opt/udumulas-lms && \
               echo '--- Container Status ---' && \
               docker compose -f docker-compose.prod.yml ps && \
-              echo '--- Health Check ---' && \
-              if curl -fsS http://localhost/health; then \
-                echo '✓ Internal health check passed'; \
+              echo '--- API Health Check ---' && \
+              if curl -fsS http://localhost/api/health; then \
+                echo '✓ API Health check passed'; \
               else \
-                echo '✗ Internal health check failed! Fetching logs...'; \
-                docker compose -f docker-compose.prod.yml logs --tail=50; \
+                echo '✗ API Health check failed! (500 or unreachable)'; \
+                echo '--- Last 100 lines of Docker Logs ---'; \
+                docker compose -f docker-compose.prod.yml logs --tail=100; \
+                echo '--- Last 100 lines of Backend App Logs ---'; \
+                docker compose -f docker-compose.prod.yml exec -T backend tail -n 100 logs/app.log || echo 'Could not read app.log'; \
                 exit 1; \
               fi"
           
           echo "Checking service status externally..."
           for i in 1 2 3 4 5; do
-            if curl -fsS "http://${EC2_HOST}/health" > /tmp/health.json; then
+            if curl -fsS "http://${EC2_HOST}/api/health" > /tmp/health.json; then
               cat /tmp/health.json
               echo "✓ Deployed successfully"
               exit 0
