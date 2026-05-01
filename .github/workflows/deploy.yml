@@ -70,9 +70,10 @@ jobs:
               if [ ! -f .env.production ]; then echo 'FATAL: .env.production missing!' && exit 1; fi && \
               sudo systemctl stop nginx || true && \
               docker system prune -af && \
-              docker compose -f docker-compose.prod.yml --env-file .env.production pull && \
-              docker compose -f docker-compose.prod.yml --env-file .env.production build && \
-              docker compose -f docker-compose.prod.yml --env-file .env.production up -d --force-recreate --remove-orphans && \
+              set -a && . ./.env.production && set +a && \
+              docker compose -f docker-compose.prod.yml pull && \
+              docker compose -f docker-compose.prod.yml build && \
+              docker compose -f docker-compose.prod.yml up -d --force-recreate --remove-orphans && \
               docker compose -f docker-compose.prod.yml ps"
 
       - name: Health check
