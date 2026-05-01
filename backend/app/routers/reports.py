@@ -164,12 +164,14 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
     room_breakdown = db.query(
         Room.room_type,
         func.count(Room.room_id).label("total"),
-        func.sum(case((Room.status == RoomStatus.available, 1), else_=0)).label("available"),
-        func.sum(case((Room.status == RoomStatus.occupied, 1), else_=0)).label("occupied")
+        func.sum(case((Room.status == RoomStatus.available.value, 1), else_=0)).label("available"),
+        func.sum(case((Room.status == RoomStatus.occupied.value, 1), else_=0)).label("occupied")
     ).filter(Room.is_active == True).group_by(Room.room_type).all()
 
-    chart_data = [{"room_type": r.room_type, "total": r.total,
-                   "available": r.available, "occupied": r.occupied} for r in room_breakdown]
+    chart_data = [{"room_type": r.room_type.value if hasattr(r.room_type, "value") else r.room_type,
+                   "total": r.total,
+                   "available": int(r.available or 0),
+                   "occupied": int(r.occupied or 0)} for r in room_breakdown]
 
     # Last 30 days checkins
     thirty_days_ago = today - timedelta(days=30)
@@ -178,7 +180,7 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
         func.count(Checkin.checkin_id).label("count")
     ).filter(
         Checkin.checkin_datetime >= thirty_days_ago
-    ).group_by(func.date(Checkin.checkin_datetime)).order_by("day").all()
+    ).group_by(func.date(Checkin.checkin_datetime)).order_by(func.date(Checkin.checkin_datetime)).all()
 
     return {
         "kpis": {

@@ -106,5 +106,7 @@ def get_alert_stats(db: Session = Depends(get_db), current_user=Depends(get_curr
     ).group_by(Alert.status, Alert.alert_type).all()
 
     return [{
-        "status": s.status, "alert_type": s.alert_type, "count": s[2]
+        "status": s.status.value if hasattr(s.status, "value") else s.status,
+        "alert_type": s.alert_type.value if hasattr(s.alert_type, "value") else s.alert_type,
+        "count": s[2]
     } for s in stats]
