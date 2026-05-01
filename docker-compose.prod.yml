@@ -22,6 +22,11 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lms}"]
       interval: 10s
       retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   backend:
     build:
@@ -43,6 +48,11 @@ services:
       - lms_backups:/app/backups
     expose:
       - "8000"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   frontend:
     build:
@@ -53,6 +63,11 @@ services:
     restart: unless-stopped
     expose:
       - "80"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   nginx:
     image: nginx:alpine
@@ -67,6 +82,11 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   lms_pgdata:

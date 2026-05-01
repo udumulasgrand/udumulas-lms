@@ -51,10 +51,11 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
               ${EC2_USER}@${EC2_HOST} "cd /opt/udumulas-lms && \
+              docker system prune -af && \
+              docker builder prune -af && \
               docker compose -f docker-compose.prod.yml --env-file .env.production pull && \
               docker compose -f docker-compose.prod.yml --env-file .env.production build && \
-              docker compose -f docker-compose.prod.yml --env-file .env.production up -d --remove-orphans && \
-              docker image prune -f"
+              docker compose -f docker-compose.prod.yml --env-file .env.production up -d --remove-orphans"
 
       - name: Health check
         env:
