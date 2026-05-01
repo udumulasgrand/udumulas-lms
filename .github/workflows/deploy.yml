@@ -25,13 +25,36 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Fix permissions on EC2
+      - name: Fix permissions and recreate config on EC2
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
-              ${EC2_USER}@${EC2_HOST} "sudo chown -R ${EC2_USER}:${EC2_USER} /opt/udumulas-lms || true"
+              ${EC2_USER}@${EC2_HOST} "sudo chown -R ${EC2_USER}:${EC2_USER} /opt/udumulas-lms && \
+              mkdir -p /opt/udumulas-lms/nginx/conf.d /opt/udumulas-lms/nginx/certs && \
+              cat > /opt/udumulas-lms/nginx/conf.d/default.conf <<'EOF'
+              upstream lms_backend  { server backend:8000; }
+              upstream lms_frontend { server frontend:80;  }
+              server {
+                  listen 80 default_server;
+                  server_name _;
+                  client_max_body_size 25M;
+                  location /api/ {
+                      proxy_pass http://lms_backend/api/;
+                      proxy_http_version 1.1;
+                      proxy_set_header Host $host;
+                      proxy_set_header X-Real-IP $remote_addr;
+                      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                      proxy_set_header X-Forwarded-Proto $scheme;
+                      proxy_read_timeout 60s;
+                  }
+                  location /uploads/ { proxy_pass http://lms_backend/uploads/; proxy_set_header Host $host; }
+                  location /docs { proxy_pass http://lms_backend/docs; }
+                  location /health { proxy_pass http://lms_backend/health; access_log off; }
+                  location / { proxy_pass http://lms_frontend/; proxy_set_header Host $host; }
+              }
+          EOF"
 
       - name: Sync code to EC2
         env:
