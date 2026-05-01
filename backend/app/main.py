@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from .database import Base, engine
+from .database import Base, engine, get_db
 from .routers import (auth, customers, rooms, checkins, alerts, reports,
                       settings, import_excel, agencies, partner_api,
                       bookings, audit, agent)

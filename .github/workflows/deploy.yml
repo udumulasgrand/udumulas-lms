@@ -71,11 +71,13 @@ jobs:
               sudo systemctl stop nginx || true && \
               docker system prune -af && \
               set -a && . ./.env.production && set +a && \
-              docker compose -f docker-compose.prod.yml pull && \
-              docker compose -f docker-compose.prod.yml build && \
-              docker compose -f docker-compose.prod.yml up -d --force-recreate --remove-orphans && \
+              docker compose -f docker-compose.prod.yml down --remove-orphans && \
+              docker system prune -f && \
+              docker compose -f docker-compose.prod.yml --env-file .env.production pull && \
+              docker compose -f docker-compose.prod.yml --env-file .env.production build && \
+              docker compose -f docker-compose.prod.yml --env-file .env.production up -d && \
               echo 'Waiting for DB to be ready...' && sleep 10 && \
-              docker compose -f docker-compose.prod.yml exec -T db psql -U ${POSTGRES_USER:-lms} -c \"CREATE DATABASE ${POSTGRES_DB:-udumulas_lms};\" || true && \
+              docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db psql -U ${POSTGRES_USER:-lms} -c \"CREATE DATABASE ${POSTGRES_DB:-udumulas_lms};\" || true && \
               docker compose -f docker-compose.prod.yml ps"
 
       - name: Health check
