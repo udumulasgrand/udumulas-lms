@@ -290,11 +290,11 @@ export default function Reports() {
               {Array(5).fill(0).map((_, i) => <div key={i} className="h-10 bg-gray-100 rounded-xl animate-pulse" />)}
             </div>
           ) : (
-            <div className="table-container">
+            <div className="overflow-auto max-h-64">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-left text-navy/40 text-[10px] font-bold uppercase tracking-wider border-b border-gray-100">
-                    <th className="py-2">Room Type</th>
+                  <tr className="text-xs text-gray-500 uppercase tracking-wider border-b border-gray-100">
+                    <th className="text-left py-2">Room Type</th>
                     <th className="text-right py-2">Stays</th>
                     <th className="text-right py-2">Nights</th>
                     <th className="text-right py-2">Revenue</th>

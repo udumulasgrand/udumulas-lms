@@ -10,6 +10,7 @@ export function SettingsProvider({ children }) {
     logo_path: "/logo.jpg",
     hotel_phone: "",
     hotel_email: "",
+    agent_enabled: "true",
   })
 
   useEffect(() => {
@@ -22,14 +23,14 @@ export function SettingsProvider({ children }) {
       .catch(() => {}) // Use defaults if API not yet available
   }, [])
 
-  const refresh = () => {
+  const refresh = () =>
     axios.get('/api/settings/public')
       .then(res => setSettings(prev => ({ ...prev, ...res.data })))
       .catch(() => {})
-  }
 
   return (
-    <SettingsContext.Provider value={{ settings, refresh }}>
+    // Expose under both names so existing call-sites keep working.
+    <SettingsContext.Provider value={{ settings, refresh, refreshSettings: refresh }}>
       {children}
     </SettingsContext.Provider>
   )

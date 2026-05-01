@@ -1,0 +1,150 @@
+2026-04-30 20:51:40,496 - backend.app.main - INFO - Starting Udumula's Grand LMS...
+2026-04-30 20:52:13,839 - backend.app.main - INFO - Starting Udumula's Grand LMS...
+2026-04-30 20:52:14,005 - backend.app.main - INFO - Seeded 21 rooms
+2026-04-30 20:52:14,007 - backend.app.main - INFO - Seeded 40 settings
+2026-04-30 20:52:14,254 - backend.app.main - INFO - Created default admin user (password: Admin@1234)
+2026-04-30 20:52:14,273 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:52:14,274 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:52:14,274 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:52:14,275 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:52:14,275 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:52:14,275 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:52:14,276 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:52:14,278 - apscheduler.scheduler - INFO - Added job "send_checkout_reminders" to job store "default"
+2026-04-30 20:52:14,278 - apscheduler.scheduler - INFO - Added job "send_overdue_alerts" to job store "default"
+2026-04-30 20:52:14,278 - apscheduler.scheduler - INFO - Added job "send_daily_summary" to job store "default"
+2026-04-30 20:52:14,278 - apscheduler.scheduler - INFO - Added job "retry_failed_alerts" to job store "default"
+2026-04-30 20:52:14,278 - apscheduler.scheduler - INFO - Added job "retry_pending_webhooks_job" to job store "default"
+2026-04-30 20:52:14,278 - apscheduler.scheduler - INFO - Added job "mark_no_shows" to job store "default"
+2026-04-30 20:52:14,278 - apscheduler.scheduler - INFO - Added job "backup_database" to job store "default"
+2026-04-30 20:52:14,278 - apscheduler.scheduler - INFO - Scheduler started
+2026-04-30 20:52:14,279 - backend.app.services.scheduler - INFO - Scheduler started with all cron jobs (incl. webhook retry + no-show)
+2026-04-30 20:52:14,279 - backend.app.main - INFO - Application started successfully
+2026-04-30 20:55:00,018 - apscheduler.executors.default - INFO - Running job "retry_pending_webhooks_job (trigger: cron[minute='*/5'], next run at: 2026-04-30 21:00:00 EDT)" (scheduled at 2026-04-30 20:55:00-04:00)
+2026-04-30 20:55:00,034 - apscheduler.executors.default - INFO - Job "retry_pending_webhooks_job (trigger: cron[minute='*/5'], next run at: 2026-04-30 21:00:00 EDT)" executed successfully
+2026-04-30 20:58:26,598 - backend.app.main - INFO - Starting Udumula's Grand LMS...
+2026-04-30 20:58:26,642 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:58:26,643 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:58:26,643 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:58:26,643 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:58:26,643 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:58:26,643 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:58:26,644 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 20:58:26,645 - apscheduler.scheduler - INFO - Added job "send_checkout_reminders" to job store "default"
+2026-04-30 20:58:26,645 - apscheduler.scheduler - INFO - Added job "send_overdue_alerts" to job store "default"
+2026-04-30 20:58:26,645 - apscheduler.scheduler - INFO - Added job "send_daily_summary" to job store "default"
+2026-04-30 20:58:26,645 - apscheduler.scheduler - INFO - Added job "retry_failed_alerts" to job store "default"
+2026-04-30 20:58:26,645 - apscheduler.scheduler - INFO - Added job "retry_pending_webhooks_job" to job store "default"
+2026-04-30 20:58:26,646 - apscheduler.scheduler - INFO - Added job "mark_no_shows" to job store "default"
+2026-04-30 20:58:26,646 - apscheduler.scheduler - INFO - Added job "backup_database" to job store "default"
+2026-04-30 20:58:26,646 - apscheduler.scheduler - INFO - Scheduler started
+2026-04-30 20:58:26,646 - backend.app.services.scheduler - INFO - Scheduler started with all cron jobs (incl. webhook retry + no-show)
+2026-04-30 20:58:26,646 - backend.app.main - INFO - Application started successfully
+2026-04-30 21:00:00,015 - apscheduler.executors.default - INFO - Running job "retry_failed_alerts (trigger: cron[minute='*/15'], next run at: 2026-04-30 21:15:00 EDT)" (scheduled at 2026-04-30 21:00:00-04:00)
+2026-04-30 21:00:00,015 - apscheduler.executors.default - INFO - Running job "retry_failed_alerts (trigger: cron[minute='*/15'], next run at: 2026-04-30 21:15:00 EDT)" (scheduled at 2026-04-30 21:00:00-04:00)
+2026-04-30 21:00:00,015 - apscheduler.executors.default - INFO - Running job "retry_pending_webhooks_job (trigger: cron[minute='*/5'], next run at: 2026-04-30 21:05:00 EDT)" (scheduled at 2026-04-30 21:00:00-04:00)
+2026-04-30 21:00:00,018 - apscheduler.executors.default - INFO - Running job "retry_pending_webhooks_job (trigger: cron[minute='*/5'], next run at: 2026-04-30 21:05:00 EDT)" (scheduled at 2026-04-30 21:00:00-04:00)
+2026-04-30 21:00:00,018 - backend.app.services.scheduler - INFO - Retry job processed 0 failed alerts
+2026-04-30 21:00:00,018 - apscheduler.executors.default - INFO - Job "retry_failed_alerts (trigger: cron[minute='*/15'], next run at: 2026-04-30 21:15:00 EDT)" executed successfully
+2026-04-30 21:00:00,019 - apscheduler.executors.default - INFO - Job "retry_pending_webhooks_job (trigger: cron[minute='*/5'], next run at: 2026-04-30 21:05:00 EDT)" executed successfully
+2026-04-30 21:00:00,019 - backend.app.services.scheduler - INFO - Retry job processed 0 failed alerts
+2026-04-30 21:00:00,020 - apscheduler.executors.default - INFO - Job "retry_failed_alerts (trigger: cron[minute='*/15'], next run at: 2026-04-30 21:15:00 EDT)" executed successfully
+2026-04-30 21:00:00,020 - apscheduler.executors.default - INFO - Job "retry_pending_webhooks_job (trigger: cron[minute='*/5'], next run at: 2026-04-30 21:05:00 EDT)" executed successfully
+2026-04-30 21:02:19,446 - backend.app.main - INFO - Starting Udumula's Grand LMS...
+2026-04-30 21:02:19,483 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:19,483 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:19,483 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:19,483 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:19,484 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:19,484 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:19,484 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:19,485 - apscheduler.scheduler - INFO - Added job "send_checkout_reminders" to job store "default"
+2026-04-30 21:02:19,485 - apscheduler.scheduler - INFO - Added job "send_overdue_alerts" to job store "default"
+2026-04-30 21:02:19,485 - apscheduler.scheduler - INFO - Added job "send_daily_summary" to job store "default"
+2026-04-30 21:02:19,485 - apscheduler.scheduler - INFO - Added job "retry_failed_alerts" to job store "default"
+2026-04-30 21:02:19,485 - apscheduler.scheduler - INFO - Added job "retry_pending_webhooks_job" to job store "default"
+2026-04-30 21:02:19,485 - apscheduler.scheduler - INFO - Added job "mark_no_shows" to job store "default"
+2026-04-30 21:02:19,485 - apscheduler.scheduler - INFO - Added job "backup_database" to job store "default"
+2026-04-30 21:02:19,485 - apscheduler.scheduler - INFO - Scheduler started
+2026-04-30 21:02:19,491 - backend.app.services.scheduler - INFO - Scheduler started with all cron jobs (incl. webhook retry + no-show)
+2026-04-30 21:02:19,491 - backend.app.main - INFO - Application started successfully
+2026-04-30 21:02:27,598 - backend.app.main - INFO - Starting Udumula's Grand LMS...
+2026-04-30 21:02:27,754 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:27,754 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:27,754 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:27,755 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:27,755 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:27,755 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:27,755 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:02:27,765 - apscheduler.scheduler - INFO - Added job "send_checkout_reminders" to job store "default"
+2026-04-30 21:02:27,766 - apscheduler.scheduler - INFO - Added job "send_overdue_alerts" to job store "default"
+2026-04-30 21:02:27,770 - apscheduler.scheduler - INFO - Added job "send_daily_summary" to job store "default"
+2026-04-30 21:02:27,770 - apscheduler.scheduler - INFO - Added job "retry_failed_alerts" to job store "default"
+2026-04-30 21:02:27,771 - apscheduler.scheduler - INFO - Added job "retry_pending_webhooks_job" to job store "default"
+2026-04-30 21:02:27,771 - apscheduler.scheduler - INFO - Added job "mark_no_shows" to job store "default"
+2026-04-30 21:02:27,771 - apscheduler.scheduler - INFO - Added job "backup_database" to job store "default"
+2026-04-30 21:02:27,771 - apscheduler.scheduler - INFO - Scheduler started
+2026-04-30 21:02:27,773 - backend.app.services.scheduler - INFO - Scheduler started with all cron jobs (incl. webhook retry + no-show)
+2026-04-30 21:02:27,773 - backend.app.main - INFO - Application started successfully
+2026-04-30 21:03:35,009 - apscheduler.scheduler - INFO - Scheduler has been shut down
+2026-04-30 21:03:35,031 - backend.app.main - INFO - Application shutdown
+2026-04-30 21:03:35,050 - apscheduler.scheduler - INFO - Scheduler has been shut down
+2026-04-30 21:03:35,050 - apscheduler.scheduler - INFO - Scheduler has been shut down
+2026-04-30 21:03:35,052 - backend.app.main - INFO - Application shutdown
+2026-04-30 21:03:35,053 - backend.app.main - INFO - Application shutdown
+2026-04-30 21:03:35,104 - apscheduler.scheduler - INFO - Scheduler has been shut down
+2026-04-30 21:03:35,104 - backend.app.main - INFO - Application shutdown
+2026-04-30 21:03:37,966 - backend.app.main - INFO - Starting Udumula's Grand LMS...
+2026-04-30 21:03:37,988 - backend.app.main - INFO - Starting Udumula's Grand LMS...
+2026-04-30 21:03:38,011 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,012 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,012 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,012 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,012 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,012 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,012 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,014 - apscheduler.scheduler - INFO - Added job "send_checkout_reminders" to job store "default"
+2026-04-30 21:03:38,014 - apscheduler.scheduler - INFO - Added job "send_overdue_alerts" to job store "default"
+2026-04-30 21:03:38,014 - apscheduler.scheduler - INFO - Added job "send_daily_summary" to job store "default"
+2026-04-30 21:03:38,014 - apscheduler.scheduler - INFO - Added job "retry_failed_alerts" to job store "default"
+2026-04-30 21:03:38,014 - apscheduler.scheduler - INFO - Added job "retry_pending_webhooks_job" to job store "default"
+2026-04-30 21:03:38,014 - apscheduler.scheduler - INFO - Added job "mark_no_shows" to job store "default"
+2026-04-30 21:03:38,014 - apscheduler.scheduler - INFO - Added job "backup_database" to job store "default"
+2026-04-30 21:03:38,014 - apscheduler.scheduler - INFO - Scheduler started
+2026-04-30 21:03:38,015 - backend.app.services.scheduler - INFO - Scheduler started with all cron jobs (incl. webhook retry + no-show)
+2026-04-30 21:03:38,015 - backend.app.main - INFO - Application started successfully
+2026-04-30 21:03:38,031 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,031 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,031 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,031 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,031 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,031 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,032 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:38,033 - apscheduler.scheduler - INFO - Added job "send_checkout_reminders" to job store "default"
+2026-04-30 21:03:38,033 - apscheduler.scheduler - INFO - Added job "send_overdue_alerts" to job store "default"
+2026-04-30 21:03:38,033 - apscheduler.scheduler - INFO - Added job "send_daily_summary" to job store "default"
+2026-04-30 21:03:38,033 - apscheduler.scheduler - INFO - Added job "retry_failed_alerts" to job store "default"
+2026-04-30 21:03:38,033 - apscheduler.scheduler - INFO - Added job "retry_pending_webhooks_job" to job store "default"
+2026-04-30 21:03:38,033 - apscheduler.scheduler - INFO - Added job "mark_no_shows" to job store "default"
+2026-04-30 21:03:38,033 - apscheduler.scheduler - INFO - Added job "backup_database" to job store "default"
+2026-04-30 21:03:38,034 - apscheduler.scheduler - INFO - Scheduler started
+2026-04-30 21:03:38,034 - backend.app.services.scheduler - INFO - Scheduler started with all cron jobs (incl. webhook retry + no-show)
+2026-04-30 21:03:38,034 - backend.app.main - INFO - Application started successfully
+2026-04-30 21:03:39,521 - backend.app.main - INFO - Starting Udumula's Grand LMS...
+2026-04-30 21:03:39,559 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:39,560 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:39,560 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:39,560 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:39,560 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:39,560 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:39,560 - apscheduler.scheduler - INFO - Adding job tentatively -- it will be properly scheduled when the scheduler starts
+2026-04-30 21:03:39,561 - apscheduler.scheduler - INFO - Added job "send_checkout_reminders" to job store "default"
+2026-04-30 21:03:39,562 - apscheduler.scheduler - INFO - Added job "send_overdue_alerts" to job store "default"
+2026-04-30 21:03:39,562 - apscheduler.scheduler - INFO - Added job "send_daily_summary" to job store "default"
+2026-04-30 21:03:39,562 - apscheduler.scheduler - INFO - Added job "retry_failed_alerts" to job store "default"
+2026-04-30 21:03:39,562 - apscheduler.scheduler - INFO - Added job "retry_pending_webhooks_job" to job store "default"
+2026-04-30 21:03:39,562 - apscheduler.scheduler - INFO - Added job "mark_no_shows" to job store "default"
+2026-04-30 21:03:39,562 - apscheduler.scheduler - INFO - Added job "backup_database" to job store "default"
+2026-04-30 21:03:39,562 - apscheduler.scheduler - INFO - Scheduler started
+2026-04-30 21:03:39,562 - backend.app.services.scheduler - INFO - Scheduler started with all cron jobs (incl. webhook retry + no-show)
+2026-04-30 21:03:39,563 - backend.app.main - INFO - Application started successfully

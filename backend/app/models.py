@@ -125,6 +125,8 @@ class Customer(Base):
     phone = Column(String(15), unique=True, nullable=False)
     email = Column(String(100))
     address = Column(Text)
+    city = Column(String(50))
+    state = Column(String(50))
     id_type = Column(Enum(IDType), nullable=False)
     id_number = Column(String(30), nullable=False)
     id_proof_path = Column(String(255))
@@ -435,3 +437,41 @@ class AuditLog(Base):
     created_at = Column(DateTime, default=func.now(), index=True)
 
     __table_args__ = (Index("ix_audit_action_time", "action", "created_at"),)
+
+
+# ════════════════════════════════════════════════════════════════════
+#  AI AGENT — conversation persistence
+# ════════════════════════════════════════════════════════════════════
+class AgentConversation(Base):
+    """One chat thread with the operational AI agent."""
+    __tablename__ = "agent_conversations"
+
+    conversation_id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.user_id"), nullable=False, index=True)
+    title = Column(String(200))
+    provider = Column(String(20))   # anthropic | openai | heuristic
+    model = Column(String(80))
+    total_tool_calls = Column(Integer, default=0)
+    total_messages = Column(Integer, default=0)
+    created_at = Column(DateTime, default=func.now(), index=True)
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+    messages = relationship("AgentMessage", back_populates="conversation",
+                            cascade="all, delete-orphan",
+                            order_by="AgentMessage.message_id")
+
+
+class AgentMessage(Base):
+    """A single message in an agent conversation (user, assistant, or tool result)."""
+    __tablename__ = "agent_messages"
+
+    message_id = Column(Integer, primary_key=True, autoincrement=True)
+    conversation_id = Column(Integer, ForeignKey("agent_conversations.conversation_id"),
+                             nullable=False, index=True)
+    role = Column(String(20), nullable=False)  # user | assistant | tool
+    content = Column(Text, nullable=False)      # JSON: text or list of blocks
+    tool_calls_count = Column(Integer, default=0)
+    latency_ms = Column(Integer)
+    created_at = Column(DateTime, default=func.now())
+
+    conversation = relationship("AgentConversation", back_populates="messages")

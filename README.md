@@ -1,6 +1,47 @@
-# Udumula's Grand — Lodge Management System v2.0
+# Udumula's Grand — Lodge Management System v3.0
 
-A full-stack property/lodge management system for **Udumula's Grand** (21 rooms across 3 floors), with a built-in **OTA / agency-partner integration system** so that travel agencies (Goibibo, MakeMyTrip, Booking.com, etc.) can directly create bookings via API.
+A full-stack property/lodge management system for **Udumula's Grand** (21 rooms across 3 floors), with:
+- **OTA / agency-partner integration** so that travel agencies (Goibibo, MakeMyTrip, Booking.com, etc.) can directly create bookings via API.
+- **Operational AI Agent** that lets staff perform check-ins, checkouts, bookings, room management, and lookups by typing or speaking in plain English.
+
+---
+
+## What's new in v3.0 — Operational AI Agent
+
+The biggest leap forward is the **AI Agent** built into every page. It's not a chatbot for FAQ — it's an assistant that performs the same actions a human user does, by calling tools on the database directly.
+
+**What it can do (out of the box):**
+
+- Natural-language check-ins: *"Check in Ravi Kumar to room 102 for 3 nights with ₹500 deposit"* → searches the customer, falls back to creating a new record if needed, locks the room, applies the right tariff from settings, triggers SMS alerts.
+- Checkouts with auto-invoice: *"Check out room 102"* → finds the active stay, calculates nights × tariff + GST − discount, generates an `INV-YYYYMM-NNNN` invoice, frees the room.
+- Booking creation & cancellation (with webhook dispatch back to the agency partner if applicable).
+- Customer search by name or phone, with full stay history.
+- Housekeeping: *"Mark room 105 maintenance"* / *"Mark room 102 clean"*.
+- Live dashboard, overdue list, upcoming arrivals, revenue reports for any range.
+- One-tap **quick actions** (`/dashboard`, `/overdue`, `/arrivals`, `/active`, `/available`, `/revenue`) that bypass the LLM round-trip entirely for instant results.
+- VIP flagging, custom SMS/email alerts to specific guests.
+- Admin-only: agency partner status changes.
+
+**Three engine choices, picked automatically:**
+
+| Engine | When | Notes |
+|---|---|---|
+| **Anthropic Claude** | If `ANTHROPIC_API_KEY` is set (env or Settings) | Recommended — best tool use |
+| **OpenAI**  | If `OPENAI_API_KEY` is set and Anthropic isn't | `gpt-4o-mini` by default |
+| **Heuristic** | If no key is configured | Pattern-matches common requests; ships so the feature works on every install |
+
+**Speed & flexibility design points**
+
+- Tools call the SQLAlchemy layer **directly** — not HTTP back to FastAPI. Sub-50 ms per tool call.
+- Multiple tool calls in one turn run in **parallel** via `asyncio.gather()`.
+- Streaming SSE responses (`/api/agent/chat`), so text appears as it generates.
+- Configurable confirmation policy (`Settings → AI Agent → Confirmation Mode`): from `all` (paranoid) through `writes_only` (default) to `none` (fastest, runs everything immediately).
+- Conversation history is persisted per user — pick up where you left off.
+- Adding a new tool is a single decorator: `@tool(name=..., description=..., input_schema=..., write=True)`.
+
+**Try it**
+
+Click the gold sparkle button bottom-right of any page. Or go to **Settings → AI Agent** to wire up your key and watch the live status indicator flip from "Basic mode" to "Anthropic Claude · claude-sonnet-4-5-20250929 · 18 tools".
 
 ---
 
@@ -253,3 +294,104 @@ admin / Admin@1234
 - `routers/reports.py` — `best_room_type` was hardcoded as `"Deluxe AC"`; now computed from actual revenue per room type in the date window
 - `routers/customers.py` — `c.checkins[-1]` (list-order is unreliable) replaced with `sorted(..., key=checkin_datetime, reverse=True)[0]`
 - Removed: `frontend/dist/` checked into the repo, scratch scripts (`brute_db.py`, `check_db.py`, `reset_admin.py`, `unlock_account.py`, `test_password.py`, etc.), `.bat` launcher files, empty `.db` files, the literal `{routers,services,utils}/` directories created by accidental shell brace-expansion.
+
+---
+
+## AI Agent — configuration reference
+
+### Environment variables (recommended for prod)
+
+```bash
+# Pick ONE of these (or set both — Anthropic is preferred when both are present)
+ANTHROPIC_API_KEY=sk-ant-...
+OPENAI_API_KEY=sk-...
+
+# Optional: force a specific provider regardless of which keys are set
+AGENT_PROVIDER=auto      # auto | anthropic | openai | heuristic
+```
+
+### Settings (override env at runtime — admin-only UI)
+
+Open **Settings → AI Agent** to set / change:
+
+| Setting | Purpose |
+|---|---|
+| `agent_enabled` | Master toggle for the floating chat button |
+| `agent_provider` | `auto` / `anthropic` / `openai` / `heuristic` |
+| `agent_anthropic_key` | Overrides `ANTHROPIC_API_KEY` env var |
+| `agent_anthropic_model` | Default `claude-sonnet-4-5-20250929` |
+| `agent_openai_key` | Overrides `OPENAI_API_KEY` env var |
+| `agent_openai_model` | Default `gpt-4o-mini` |
+| `agent_confirmation_mode` | `all` / `writes_only` (default) / `high_risk` / `none` |
+
+### Example prompts
+
+- `Show me today's status`
+- `Who's checking in this week?`
+- `Find customer 9876543210`
+- `Check in Ravi Kumar to room 102 for 2 nights with ₹500 deposit`
+- `Check out room 102`
+- `Create a booking for Priya Sharma 9876543210, AC room, Dec 5 to Dec 8, ₹1500/night`
+- `Mark room 105 maintenance`
+- `Mark room 102 clean`
+- `What rooms are available for 4 people with AC?`
+- `Show revenue for last week`
+- `Send an SMS to customer 12 saying their checkout is at 11 AM`
+
+### Slash-command shortcuts
+
+These run *without* an LLM round-trip — instant results.
+
+```
+/dashboard   — today's stats
+/overdue     — overdue checkouts
+/arrivals    — next 7 days' arrivals
+/active      — currently staying
+/available   — available rooms
+/revenue     — last 30-day revenue
+```
+
+### Confirmation flow
+
+By default (`writes_only`), the agent will run reads instantly but pause before
+any destructive action (check-in, check-out, booking creation, cancellation).
+You'll see a yellow card with a **Confirm & run** button.
+
+If you want to live dangerously (or you're on a busy front desk and trust the
+agent), switch to **`none`** for sub-second response times across the board.
+
+### REST API (for integration)
+
+```
+POST /api/agent/chat                 — SSE stream chat
+POST /api/agent/confirm              — confirm a pending tool call
+GET  /api/agent/conversations        — list user's conversations
+GET  /api/agent/conversations/{id}   — load a single conversation
+DELETE /api/agent/conversations/{id} — delete
+GET  /api/agent/status               — provider + model + tool count
+GET  /api/agent/tools                — full tool catalog
+POST /api/agent/quick/{action}       — direct tool invocation
+```
+
+### Adding a new tool
+
+Drop a function into `backend/app/services/agent/tools.py`:
+
+```python
+@tool(
+    name="suggest_upgrade",
+    description="Suggest a room upgrade for a VIP guest based on availability and price.",
+    input_schema={
+        "type": "object",
+        "required": ["customer_id"],
+        "properties": {"customer_id": {"type": "integer"}},
+    },
+)
+async def suggest_upgrade(ctx: ToolContext, customer_id: int):
+    # talk to ctx.db, return a JSON-serializable dict
+    ...
+```
+
+That's it. The tool is auto-registered, picked up by `/api/agent/tools`,
+visible to the LLM with its description and JSON Schema, and (if you set
+`write=True`) gated by the confirmation policy.

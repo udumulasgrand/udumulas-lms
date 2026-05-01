@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
-import { Search, User, Star, Ban, Phone, MapPin, Calendar, ChevronRight, X, Shield, AlertTriangle, Eye, RefreshCw, Edit2 } from "lucide-react";
+import { Search, User, Star, Ban, Phone, MapPin, Calendar, ChevronRight, X, Shield, AlertTriangle, Eye, RefreshCw, Edit2, LogOut } from "lucide-react";
 import { api, customersAPI } from "../services/api";
 import { toast } from "react-toastify";
 import { useAuth } from "../context/AuthContext";
+
+import AddCustomerModal from "../components/customers/AddCustomerModal";
 
 export default function Customers() {
   const { user } = useAuth();
@@ -11,7 +13,7 @@ export default function Customers() {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all"); // all, vip, blacklisted
+  const [filter, setFilter] = useState("all"); // all, staying, vip, blacklisted
   const [selected, setSelected] = useState(null);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -19,13 +21,24 @@ export default function Customers() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [showEdit, setShowEdit] = useState(false);
+  const [showAdd, setShowAdd] = useState(false);
+  const [checkoutTarget, setCheckoutTarget] = useState(null);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutData, setCheckoutData] = useState({
+    additional_charges: 0,
+    discount: 0,
+    payment_mode: "cash",
+    deposit_refunded: 0
+  });
   const pageSize = 20;
 
   const fetchCustomers = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({ page, page_size: pageSize, search });
-      if (filter !== "all") params.set(filter, "true");
+      if (filter === "vip") params.set("is_vip", "true");
+      if (filter === "blacklisted") params.set("blacklisted", "true");
+      if (filter === "staying") params.set("staying", "true");
       const data = await api.get(`/customers?${params}`);
       setCustomers(data.data || []);
       setTotal(data.total || 0);
@@ -96,6 +109,15 @@ export default function Customers() {
       <div className="w-96 flex flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         {/* Search & Filter */}
         <div className="p-4 border-b border-gray-100 space-y-3">
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="font-playfair font-bold text-navy">Guests</h3>
+            <button 
+              onClick={() => setShowAdd(true)}
+              className="bg-gold text-navy text-[10px] font-bold px-2 py-1 rounded-lg hover:bg-gold/90 transition-colors flex items-center gap-1"
+            >
+              + NEW CUSTOMER
+            </button>
+          </div>
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -111,12 +133,12 @@ export default function Customers() {
               </button>
             )}
           </div>
-          <div className="flex gap-1">
-            {[["all", "All"], ["vip", "VIP"], ["blacklisted", "Blacklisted"]].map(([val, label]) => (
+          <div className="flex gap-1 overflow-x-auto no-scrollbar">
+            {[["all", "All"], ["staying", "Staying"], ["vip", "VIP"], ["blacklisted", "Black"]].map(([val, label]) => (
               <button
                 key={val}
                 onClick={() => { setFilter(val); setPage(1); }}
-                className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                className={`flex-1 py-1.5 px-3 whitespace-nowrap text-xs font-medium rounded-lg transition-colors ${
                   filter === val ? "bg-navy text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                 }`}
               >
@@ -126,16 +148,12 @@ export default function Customers() {
           </div>
           <div className="flex items-center justify-between text-xs text-gray-500">
             <span>{total} customers found</span>
-            <div className="flex items-center gap-3">
-              <button onClick={() => setShowEdit(true)} className="flex items-center gap-1 text-gold hover:text-navy font-bold">
-                + New Customer
-              </button>
-              <button onClick={fetchCustomers} className="flex items-center gap-1 hover:text-navy">
-                <RefreshCw size={12} /> Refresh
-              </button>
-            </div>
+            <button onClick={fetchCustomers} className="flex items-center gap-1 hover:text-navy">
+              <RefreshCw size={12} /> Refresh
+            </button>
           </div>
         </div>
+
 
         {/* Customer List */}
         <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
@@ -171,8 +189,9 @@ export default function Customers() {
                   {c.first_name?.[0]}{c.last_name?.[0]}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 min-w-0">
                     <p className="text-sm font-semibold text-gray-900 truncate">{c.first_name} {c.last_name}</p>
+                    {c.current_stay && <span className="w-2 h-2 bg-green-500 rounded-full flex-shrink-0 animate-pulse" title="Currently Staying" />}
                     {c.is_vip && <Star size={12} className="text-gold fill-gold flex-shrink-0" />}
                     {c.blacklisted && <Ban size={12} className="text-red-500 flex-shrink-0" />}
                   </div>
@@ -257,6 +276,32 @@ export default function Customers() {
                 </div>
               </div>
 
+              {/* Live Stay Card — Appears only if guest is currently in-house */}
+              {selected.current_stay && (
+                <div className="mx-6 mt-4 p-5 bg-green-50 border border-green-200 rounded-2xl flex items-center justify-between animate-in fade-in slide-in-from-top-2 duration-500">
+                  <div className="flex items-center gap-5">
+                    <div className="w-14 h-14 bg-green-600 rounded-2xl flex flex-col items-center justify-center text-white shadow-lg shadow-green-100">
+                      <span className="text-[10px] font-bold uppercase opacity-80">Room</span>
+                      <span className="text-xl font-bold">{selected.current_stay.room_number}</span>
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-green-700 uppercase tracking-wider">Currently Occupying</p>
+                      <p className="text-sm text-green-800 font-medium">
+                        Checked in on {new Date(selected.current_stay.checkin_datetime).toLocaleString("en-IN", { 
+                          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' 
+                        })}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setCheckoutTarget({ ...selected.current_stay, customer: selected })}
+                    className="px-6 py-3 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-all shadow-lg shadow-red-100 flex items-center gap-2 hover:scale-105 active:scale-95"
+                  >
+                    <LogOut size={18} /> Checkout Now
+                  </button>
+                </div>
+              )}
+
               <div className="p-6 grid grid-cols-3 gap-4">
                 <DetailItem icon={<Phone size={14} />} label="Phone" value={selected.phone} />
                 <DetailItem icon={<User size={14} />} label="ID Type" value={selected.id_type || "—"} />
@@ -281,7 +326,7 @@ export default function Customers() {
                 <div className="px-6 pb-6 flex gap-3 flex-wrap">
                   <button
                     onClick={() => setShowEdit(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-navy text-white rounded-xl text-sm font-medium hover:bg-navy/90 transition-colors"
+                    className="flex items-center gap-2 px-4 py-2 bg-white text-navy border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors"
                   >
                     <Edit2 size={14} /> Edit Guest
                   </button>
@@ -368,6 +413,41 @@ export default function Customers() {
           }}
         />
       )}
+
+      {/* Checkout Modal */}
+      {checkoutTarget && (
+        <CheckoutModal
+          target={checkoutTarget}
+          data={checkoutData}
+          setData={setCheckoutData}
+          loading={checkingOut}
+          onClose={() => setCheckoutTarget(null)}
+          onConfirm={async () => {
+            setCheckingOut(true);
+            try {
+              await api.put(`/checkins/${checkoutTarget.checkin_id}/checkout`, checkoutData);
+              toast.success("Checkout successful!");
+              setCheckoutTarget(null);
+              fetchCustomers(); // Refresh list to update stay status
+              if (selected) handleSelect(selected); // Refresh detail
+            } catch (err) {
+              toast.error(err.message || "Checkout failed");
+            } finally {
+              setCheckingOut(false);
+            }
+          }}
+        />
+      )}
+
+      {showAdd && (
+        <AddCustomerModal
+          onClose={() => setShowAdd(false)}
+          onSuccess={() => {
+            setShowAdd(false);
+            fetchCustomers();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -441,14 +521,13 @@ function BlacklistButton({ customer, onToggle, loading }) {
   );
 }
 
-function EditCustomerModal({ customer = {}, onClose, onSuccess }) {
+function EditCustomerModal({ customer, onClose, onSuccess }) {
   const [form, setForm] = useState({
-    first_name: customer.first_name || "",
-    last_name: customer.last_name || "",
+    first_name: customer.first_name,
+    last_name: customer.last_name,
     email: customer.email || "",
     nationality: customer.nationality || "Indian",
     gender: customer.gender || "",
-    phone: customer.phone || "",
     address: customer.address || "",
   });
   const [step, setStep] = useState('form');
@@ -466,17 +545,11 @@ function EditCustomerModal({ customer = {}, onClose, onSuccess }) {
         ...form, 
         gender: form.gender === "" ? null : form.gender 
       };
-      if (customer.customer_id) {
-        await customersAPI.update(customer.customer_id, data);
-        toast.success("Guest details updated");
-        onSuccess({ ...customer, ...data });
-      } else {
-        const res = await customersAPI.create(data);
-        toast.success("New guest added");
-        onSuccess(res.data);
-      }
-    } catch (err) {
-      toast.error(err.message || "Operation failed");
+      await customersAPI.update(customer.customer_id, data);
+      toast.success("Guest details updated");
+      onSuccess({ ...customer, ...data });
+    } catch {
+      toast.error("Update failed");
     } finally {
       setLoading(false);
     }
@@ -516,26 +589,14 @@ function EditCustomerModal({ customer = {}, onClose, onSuccess }) {
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">Phone</label>
-              <input
-                type="text"
-                required
-                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
-                value={form.phone}
-                onChange={e => setForm({ ...form, phone: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">Email</label>
-              <input
-                type="email"
-                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
-                value={form.email}
-                onChange={e => setForm({ ...form, email: e.target.value })}
-              />
-            </div>
+          <div>
+            <label className="text-xs font-bold text-gray-500 uppercase">Email</label>
+            <input
+              type="email"
+              className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+              value={form.email}
+              onChange={e => setForm({ ...form, email: e.target.value })}
+            />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -616,6 +677,75 @@ function EditCustomerModal({ customer = {}, onClose, onSuccess }) {
           </div>
         </div>
         )}
+      </div>
+    </div>
+  );
+}
+function CheckoutModal({ target, data, setData, loading, onClose, onConfirm }) {
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[70] p-4 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+        <div className="text-center mb-6">
+          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <LogOut size={28} className="text-red-600" />
+          </div>
+          <h3 className="font-playfair text-xl font-bold text-gray-900">Confirm Checkout</h3>
+          <p className="text-sm text-gray-500 mt-2">
+            Checkout <strong>{target.customer?.first_name}</strong> from Room <strong>{target.room_number}</strong>?
+          </p>
+        </div>
+
+        <div className="space-y-4 mb-8">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Addl. Charges (₹)</label>
+              <input
+                type="number"
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:border-red-500 outline-none"
+                value={data.additional_charges}
+                onChange={e => setData({ ...data, additional_charges: parseFloat(e.target.value) || 0 })}
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Discount (₹)</label>
+              <input
+                type="number"
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:border-red-500 outline-none"
+                value={data.discount}
+                onChange={e => setData({ ...data, discount: parseFloat(e.target.value) || 0 })}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Payment Method</label>
+            <select
+              className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:border-red-500 outline-none"
+              value={data.payment_mode}
+              onChange={e => setData({ ...data, payment_mode: e.target.value })}
+            >
+              <option value="cash">Cash</option>
+              <option value="card">Card</option>
+              <option value="upi">UPI / PhonePe</option>
+              <option value="online">Online Transfer</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex gap-3">
+          <button
+            onClick={onClose}
+            className="flex-1 py-3 border border-gray-200 rounded-xl text-gray-600 font-bold hover:bg-gray-50 transition-all"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={loading}
+            className="flex-1 py-3 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-all disabled:opacity-50 shadow-lg shadow-red-100"
+          >
+            {loading ? "Processing..." : "Confirm"}
+          </button>
+        </div>
       </div>
     </div>
   );

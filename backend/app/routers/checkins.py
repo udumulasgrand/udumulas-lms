@@ -340,7 +340,6 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
     return {
         "invoice_id": invoice.invoice_id,
         "invoice_number": invoice_number,
-        "checkin_id": checkin_id,
         "nights": nights,
         "room_charges": room_charges,
         "additional_charges": additional,

@@ -6,7 +6,8 @@ from datetime import date, datetime, timedelta
 import io
 
 from ..database import get_db
-from ..models import Checkin, CheckinStatus, Invoice, Customer, Room, RoomStatus, Alert
+from ..models import (Checkin, CheckinStatus, Invoice, Customer, Room,
+                      RoomStatus, Alert, Setting)
 from ..auth import get_current_user, require_admin
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -311,6 +312,9 @@ def export_report(
     current_user=Depends(get_current_user)
 ):
     """Export reports as Excel or PDF."""
+    if format == "pdf":
+        return generate_pdf_report(report, from_date, to_date, db)
+
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment
 
@@ -395,65 +399,140 @@ def export_report(
             ws.cell(row=row_idx, column=9, value="Yes" if c.is_vip else "No")
             ws.cell(row=row_idx, column=10, value=c.created_at.strftime("%d/%m/%Y") if c.created_at else "")
 
-    if format == "pdf":
-        try:
-            from reportlab.lib.pagesizes import A4
-            from reportlab.lib import colors
-            from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-            from reportlab.lib.units import mm
-            
-            buf = io.BytesIO()
-            doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=15*mm, leftMargin=15*mm, topMargin=15*mm, bottomMargin=15*mm)
-            styles = getSampleStyleSheet()
-            story = []
-            
-            title = Paragraph(f"<b>{ws.title}</b>", ParagraphStyle("h1", fontSize=16, fontName="Helvetica-Bold", alignment=1))
-            story.append(title)
-            story.append(Spacer(1, 10*mm))
-            
-            # Extract data from openpyxl worksheet
-            data = []
-            for row in ws.iter_rows(values_only=True):
-                data.append([str(cell) if cell is not None else "" for cell in row])
-                
-            if data:
-                # Calculate column widths to fit A4 width (approx 180mm)
-                num_cols = len(data[0])
-                col_width = 180 * mm / num_cols
-                
-                tbl = Table(data, colWidths=[col_width] * num_cols)
-                tbl.setStyle(TableStyle([
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B2A4A")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8),
-                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                    ("PADDING", (0, 0), (-1, -1), 4),
-                    ("WORDWRAP", (0, 0), (-1, -1), True),
-                ]))
-                story.append(tbl)
-            
-            doc.build(story)
-            buf.seek(0)
-            filename = f"{report}_report_{date.today().isoformat()}.pdf"
-            from fastapi.responses import StreamingResponse
-            return StreamingResponse(
-                buf,
-                media_type="application/pdf",
-                headers={"Content-Disposition": f"attachment; filename={filename}"}
-            )
-        except ImportError:
-            pass # Fall back to excel if reportlab is not available
+    # Auto-fit columns
+    for col in ws.columns:
+        max_len = max(len(str(cell.value or "")) for cell in col) + 2
+        ws.column_dimensions[col[0].column_letter].width = min(max_len, 30)
 
     stream = io.BytesIO()
     wb.save(stream)
     stream.seek(0)
 
     filename = f"{report}_report_{date.today().isoformat()}.xlsx"
-    from fastapi.responses import StreamingResponse
-    return StreamingResponse(
-        stream,
+    return Response(
+        content=stream.read(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+def generate_pdf_report(report: str, from_date: Optional[str], to_date: Optional[str], db: Session):
+    """Helper to generate PDF reports using reportlab."""
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib import colors
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    import io
+
+    buf = io.BytesIO()
+    # Use landscape for reports with many columns
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), rightMargin=10*mm, leftMargin=10*mm,
+                             topMargin=15*mm, bottomMargin=15*mm)
+    styles = getSampleStyleSheet()
+    story = []
+
+    # Hotel Header (fetch from settings)
+    hotel_name = db.query(Setting).filter(Setting.setting_key == "hotel_name").first()
+    hotel_name = hotel_name.setting_value if hotel_name else "Udumula's Grand"
+    
+    story.append(Paragraph(f"<b>{hotel_name}</b>", ParagraphStyle("title", fontSize=18, textColor=colors.HexColor("#1B2A4A"))))
+    
+    report_title = report.replace("_", " ").title() + " Report"
+    date_range = f"({from_date or 'Start'} to {to_date or 'Today'})"
+    story.append(Paragraph(f"{report_title} {date_range}", styles["Heading2"]))
+    story.append(Spacer(1, 5*mm))
+
+    data = []
+    col_widths = []
+
+    if report == "checkins":
+        data.append(["ID", "Customer", "Phone", "Room", "Type", "Check-in", "Checkout", "Nights", "Amount", "Status"])
+        col_widths = [15*mm, 45*mm, 30*mm, 15*mm, 25*mm, 35*mm, 35*mm, 15*mm, 25*mm, 25*mm]
+        
+        q = db.query(Checkin)
+        if from_date:
+            q = q.filter(Checkin.checkin_datetime >= datetime.fromisoformat(from_date))
+        if to_date:
+            q = q.filter(Checkin.checkin_datetime <= datetime.fromisoformat(to_date + "T23:59:59"))
+        
+        for ch in q.order_by(Checkin.checkin_datetime.desc()).all():
+            data.append([
+                str(ch.checkin_id),
+                f"{ch.customer.first_name} {ch.customer.last_name}" if ch.customer else "",
+                ch.customer.phone if ch.customer else "",
+                ch.room.room_number if ch.room else "",
+                ch.room.room_type if ch.room else "",
+                ch.checkin_datetime.strftime("%d/%m/%y %H:%M") if ch.checkin_datetime else "",
+                ch.actual_checkout.strftime("%d/%m/%y %H:%M") if ch.actual_checkout else "",
+                str(ch.total_nights or ""),
+                f"{float(ch.total_amount):.2f}" if ch.total_amount else "",
+                ch.status
+            ])
+
+    elif report == "revenue":
+        data.append(["Invoice No", "Customer", "Room", "Date", "Nights", "Charges", "GST", "Disc", "Total", "Mode"])
+        col_widths = [35*mm, 45*mm, 20*mm, 30*mm, 15*mm, 25*mm, 25*mm, 25*mm, 25*mm, 25*mm]
+        
+        q = db.query(Invoice)
+        if from_date:
+            q = q.filter(Invoice.created_at >= datetime.fromisoformat(from_date))
+        if to_date:
+            q = q.filter(Invoice.created_at <= datetime.fromisoformat(to_date + "T23:59:59"))
+            
+        for inv in q.order_by(Invoice.created_at.desc()).all():
+            data.append([
+                inv.invoice_number,
+                f"{inv.customer.first_name} {inv.customer.last_name}" if inv.customer else "",
+                inv.room.room_number if inv.room else "",
+                inv.checkout_datetime.strftime("%d/%m/%Y") if inv.checkout_datetime else "",
+                str(inv.nights),
+                f"{float(inv.room_charges):.2f}",
+                f"{float(inv.gst_amount or 0):.2f}",
+                f"{float(inv.discount or 0):.2f}",
+                f"{float(inv.total_amount):.2f}",
+                inv.payment_mode or ""
+            ])
+
+    elif report == "customers":
+        data.append(["ID", "Name", "Phone", "Email", "ID Type", "Nationality", "Visits", "VIP", "Registered"])
+        col_widths = [15*mm, 45*mm, 30*mm, 45*mm, 30*mm, 30*mm, 15*mm, 15*mm, 30*mm]
+        
+        customers = db.query(Customer).filter(Customer.is_active == True).all()
+        for c in customers:
+            data.append([
+                str(c.customer_id),
+                f"{c.first_name} {c.last_name}",
+                c.phone,
+                c.email or "",
+                c.id_type,
+                c.nationality or "Indian",
+                str(c.total_visits or 0),
+                "Yes" if c.is_vip else "No",
+                c.created_at.strftime("%d/%m/%Y") if c.created_at else ""
+            ])
+
+    if not data:
+        story.append(Paragraph("No data found for the selected criteria.", styles["Normal"]))
+    else:
+        tbl = Table(data, colWidths=col_widths, repeatRows=1)
+        tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B2A4A")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+        ]))
+        story.append(tbl)
+
+    doc.build(story)
+    buf.seek(0)
+    
+    filename = f"{report}_report_{date.today().isoformat()}.pdf"
+    return Response(
+        content=buf.read(),
+        media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )

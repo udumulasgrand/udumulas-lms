@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { Search, LogOut, Calendar, Clock, User, RefreshCw, Filter, Eye, AlertCircle, X, Download } from "lucide-react";
 import { api } from "../services/api";
 import { toast } from "react-toastify";
@@ -17,6 +17,7 @@ export default function Checkins() {
   const [checkingOut, setCheckingOut] = useState(false);
   const [showCheckinModal, setShowCheckinModal] = useState(false);
   const [invoiceData, setInvoiceData] = useState(null);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [checkoutData, setCheckoutData] = useState({
     additional_charges: 0,
     discount: 0,
@@ -46,7 +47,6 @@ export default function Checkins() {
   }, [fetchCheckins]);
 
   const location = useLocation();
-  const navigate = useNavigate();
   const [initialRoom, setInitialRoom] = useState(null);
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export default function Checkins() {
           setInitialRoom(r);
           setShowCheckinModal(true);
           // Clear the URL parameter so refreshing doesn't reopen the modal
-          navigate(window.location.pathname, { replace: true });
+          window.history.replaceState({}, document.title, window.location.pathname);
         } else {
           toast.info(`Room ${roomNum} is not currently available for check-in.`);
         }
@@ -88,31 +88,42 @@ export default function Checkins() {
     }
   };
 
-  const totalPages = Math.ceil(total / pageSize);
-
-  const tabCounts = {
-    active: (checkins || []).filter(c => tab === "active").length,
-    overdue: (checkins || []).filter(c => tab === "overdue").length,
+  const handleDownloadPDF = async (checkinId, invoiceNo) => {
+    try {
+      const blob = await api.get(`/checkins/${checkinId}/invoice/pdf`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `INV-${invoiceNo || checkinId}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error("Failed to download PDF");
+    }
   };
+
+  const totalPages = Math.ceil(total / pageSize);
 
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="flex items-center justify-between">
         <div>
           <h1 className="font-playfair text-2xl font-bold text-navy">Check-ins</h1>
           <p className="text-sm text-gray-500 mt-0.5">{total} records found</p>
         </div>
-        <div className="flex gap-3 w-full sm:w-auto">
+        <div className="flex gap-3">
           <button
             onClick={fetchCheckins}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors"
+            className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors"
           >
             <RefreshCw size={14} /> Refresh
           </button>
           <button
             onClick={() => setShowCheckinModal(true)}
-            className="btn-gold flex-1 sm:flex-none flex items-center justify-center gap-2"
+            className="btn-gold flex items-center gap-2"
           >
             + New Check-in
           </button>
@@ -121,7 +132,21 @@ export default function Checkins() {
 
       {/* Invoice Preview */}
       {invoiceData && (
-        <InvoiceCard invoice={invoiceData} onClose={() => setInvoiceData(null)} />
+        <InvoiceCard 
+          invoice={invoiceData} 
+          onClose={() => setInvoiceData(null)} 
+          onViewDetails={() => setShowInvoiceModal(true)}
+          onDownload={handleDownloadPDF}
+        />
+      )}
+
+      {/* Invoice Modal */}
+      {showInvoiceModal && invoiceData && (
+        <InvoiceModal 
+          invoice={invoiceData} 
+          onClose={() => setShowInvoiceModal(false)}
+          onDownload={handleDownloadPDF}
+        />
       )}
 
       {/* Tabs + Search */}
@@ -164,19 +189,19 @@ export default function Checkins() {
 
       {/* Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="table-container border-none shadow-none rounded-none">
-          <table className="data-table">
+        <div className="overflow-x-auto">
+          <table className="w-full">
             <thead>
-              <tr>
-                <th className="px-6 py-3">Guest</th>
-                <th className="px-6 py-3">Room</th>
-                <th className="px-6 py-3">Check-in</th>
-                <th className="px-6 py-3">Expected Out</th>
-                <th className="px-6 py-3">Nights</th>
-                <th className="px-6 py-3">Tariff</th>
-                <th className="px-6 py-3">Advance</th>
-                <th className="px-6 py-3">Status</th>
-                <th className="px-6 py-3">Actions</th>
+              <tr className="bg-gray-50 border-b border-gray-100">
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Guest</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Room</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Check-in</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Expected Out</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Nights</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Tariff</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Advance</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Status</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
@@ -462,9 +487,9 @@ function Info({ label, value }) {
   );
 }
 
-function InvoiceCard({ invoice, onClose }) {
+function InvoiceCard({ invoice, onClose, onViewDetails, onDownload }) {
   return (
-    <div className="bg-green-50 border border-green-200 rounded-2xl p-5 flex items-center justify-between">
+    <div className="bg-green-50 border border-green-200 rounded-2xl p-5 flex items-center justify-between animate-in slide-in-from-top duration-500">
       <div className="flex items-center gap-4">
         <div className="w-12 h-12 bg-green-500 rounded-xl flex items-center justify-center">
           <Download size={20} className="text-white" />
@@ -475,16 +500,103 @@ function InvoiceCard({ invoice, onClose }) {
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <a
-          href={`/api/checkins/${invoice.checkin_id}/invoice/pdf`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="px-4 py-2 bg-green-600 text-white text-sm rounded-xl hover:bg-green-700 transition-colors"
+        <button 
+          onClick={onViewDetails}
+          className="px-4 py-2 bg-white text-green-700 border border-green-200 text-sm rounded-xl hover:bg-green-100 transition-colors"
         >
-          Download PDF
-        </a>
-        <button onClick={onClose} className="text-green-600 hover:text-green-800"><X size={18} /></button>
+          View Details
+        </button>
+        <button
+          onClick={() => onDownload(invoice.checkin_id || invoice.invoice_id, invoice.invoice_number)}
+          className="px-4 py-2 bg-green-600 text-white text-sm rounded-xl hover:bg-green-700 transition-colors flex items-center gap-2"
+        >
+          <Download size={14} /> Download PDF
+        </button>
+        <button onClick={onClose} className="text-green-600 hover:text-green-800 ml-2"><X size={18} /></button>
       </div>
+    </div>
+  );
+}
+
+function InvoiceModal({ invoice, onClose, onDownload }) {
+  if (!invoice) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 backdrop-blur-sm">
+      <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+        <div className="bg-navy p-6 text-white flex justify-between items-center">
+          <div>
+            <h3 className="text-xl font-bold font-playfair text-gold">Invoice Details</h3>
+            <p className="text-xs opacity-60 mt-1">Invoice #{invoice.invoice_number}</p>
+          </div>
+          <button onClick={onClose} className="hover:bg-white/10 p-2 rounded-full transition-colors">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="p-8 space-y-6">
+          <div className="grid grid-cols-2 gap-8">
+            <InvoiceItem label="Stay Duration" value={`${invoice.nights} Night(s)`} />
+            <InvoiceItem label="Payment Mode" value={invoice.payment_mode} className="capitalize" />
+          </div>
+
+          <div className="border-t border-gray-100 pt-6 space-y-3">
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-500">Room Charges</span>
+              <span className="font-semibold">₹{invoice.room_charges?.toLocaleString("en-IN")}</span>
+            </div>
+            {invoice.additional_charges > 0 && (
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-500">Additional Charges</span>
+                <span className="font-semibold text-orange-600">+₹{invoice.additional_charges?.toLocaleString("en-IN")}</span>
+              </div>
+            )}
+            {invoice.gst_amount > 0 && (
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-500">GST ({((invoice.gst_amount / (invoice.room_charges + (invoice.additional_charges || 0))) * 100).toFixed(0)}%)</span>
+                <span className="font-semibold">₹{invoice.gst_amount?.toLocaleString("en-IN")}</span>
+              </div>
+            )}
+            {invoice.discount > 0 && (
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-500">Discount</span>
+                <span className="font-semibold text-green-600">-₹{invoice.discount?.toLocaleString("en-IN")}</span>
+              </div>
+            )}
+            <div className="border-t border-gray-100 mt-4 pt-4 flex justify-between">
+              <span className="text-navy font-bold text-lg">Total Amount</span>
+              <span className="text-navy font-bold text-2xl">₹{invoice.total_amount?.toLocaleString("en-IN")}</span>
+            </div>
+            <div className="flex justify-between text-xs text-gray-400 mt-2 italic">
+              <span>Includes deposit paid: ₹{invoice.deposit_paid?.toLocaleString("en-IN")}</span>
+            </div>
+          </div>
+
+          <div className="flex gap-3 pt-4">
+            <button
+              onClick={onClose}
+              className="flex-1 py-3 px-4 border border-gray-200 rounded-2xl text-gray-600 font-bold hover:bg-gray-50 transition-all"
+            >
+              Done
+            </button>
+            <button
+              onClick={() => onDownload(invoice.checkin_id || invoice.invoice_id, invoice.invoice_number)}
+              className="flex-1 py-3 px-4 bg-navy text-white text-center rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-navy-dark transition-all"
+            >
+              <Download size={18} /> Download PDF
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InvoiceItem({ label, value, className = "" }) {
+  return (
+    <div>
+      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">{label}</p>
+      <p className={`text-base font-semibold text-navy ${className}`}>{value}</p>
     </div>
   );
 }

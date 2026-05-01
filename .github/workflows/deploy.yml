@@ -2,7 +2,7 @@ name: Deploy to EC2
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -21,10 +21,9 @@ jobs:
       - name: Set up SSH
         run: |
           mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
           echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
+          ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
 
       - name: Sync code to EC2
         env:
@@ -52,8 +51,6 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
               ${EC2_USER}@${EC2_HOST} "cd /opt/udumulas-lms && \
-              docker system prune -f && \
-              docker compose -f docker-compose.prod.yml down && \
               docker compose -f docker-compose.prod.yml --env-file .env.production pull && \
               docker compose -f docker-compose.prod.yml --env-file .env.production build && \
               docker compose -f docker-compose.prod.yml --env-file .env.production up -d --remove-orphans && \

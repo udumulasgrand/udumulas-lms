@@ -1,14 +1,16 @@
 import { useState, useEffect, useRef } from "react";
-import { Save, Upload, Eye, EyeOff, Hotel, Bell, IndianRupee, Settings as SettingsIcon, RefreshCw, CheckCircle, AlertTriangle, Wifi } from "lucide-react";
+import { Save, Upload, Eye, EyeOff, Hotel, Bell, IndianRupee, Settings as SettingsIcon, RefreshCw, CheckCircle, AlertTriangle, Wifi, Sparkles } from "lucide-react";
 import { api } from "../services/api";
 import { toast } from "react-toastify";
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
+import { agentAPI } from "../services/agent";
 
 const SETTING_GROUPS = [
   { id: "hotel", label: "Hotel Info", icon: <Hotel size={16} /> },
   { id: "tariff", label: "Tariff & GST", icon: <IndianRupee size={16} /> },
   { id: "alerts", label: "Alerts & Notifications", icon: <Bell size={16} /> },
+  { id: "agent", label: "AI Agent", icon: <Sparkles size={16} /> },
   { id: "system", label: "System", icon: <SettingsIcon size={16} /> },
 ];
 
@@ -343,6 +345,15 @@ export default function Settings() {
                 </div>
               )}
 
+              {/* AI Agent */}
+              {activeGroup === "agent" && (
+                <AIAgentSection
+                  s={s} bool={bool} updateSetting={updateSetting}
+                  showSecrets={showSecrets} setShowSecrets={setShowSecrets}
+                  isAdmin={isAdmin}
+                />
+              )}
+
               {/* System */}
               {activeGroup === "system" && (
                 <div className="p-6 space-y-6">
@@ -571,6 +582,219 @@ function ChangePasswordSection() {
         {changing ? <RefreshCw size={14} className="animate-spin" /> : <CheckCircle size={14} />}
         {changing ? "Changing..." : "Change Password"}
       </button>
+    </div>
+  );
+}
+
+// ─── AI Agent Section ───────────────────────────────────────────────
+function AIAgentSection({ s, bool, updateSetting, showSecrets, setShowSecrets, isAdmin }) {
+  const [status, setStatus] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    agentAPI.status()
+      .then(setStatus)
+      .catch(() => setStatus(null))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const refreshStatus = async () => {
+    setLoading(true);
+    try {
+      const st = await agentAPI.status();
+      setStatus(st);
+      toast.success("Status refreshed");
+    } catch {
+      toast.error("Failed to fetch status");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const provider = status?.provider || "unknown";
+  const providerLabel = ({
+    anthropic: "Anthropic Claude",
+    openai: "OpenAI",
+    heuristic: "Basic mode (no LLM)",
+  })[provider] || provider;
+  const providerColor = ({
+    anthropic: "bg-purple-50 text-purple-700 border-purple-200",
+    openai: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    heuristic: "bg-amber-50 text-amber-800 border-amber-200",
+  })[provider] || "bg-gray-50 text-gray-600 border-gray-200";
+
+  return (
+    <div className="p-6 space-y-6">
+      <SectionHeader
+        title="AI Agent"
+        desc="Operational assistant that performs check-ins, lookups, room management, and more in plain English."
+      />
+
+      {/* Live status */}
+      <div className={`p-4 rounded-xl border-2 ${providerColor} flex items-start justify-between gap-4`}>
+        <div className="flex-1">
+          <div className="text-xs uppercase tracking-wider opacity-70 font-semibold mb-1">
+            Currently using
+          </div>
+          <div className="text-lg font-bold">
+            {loading ? "Checking..." : providerLabel}
+          </div>
+          {status?.model && (
+            <div className="text-xs font-mono mt-1 opacity-80">{status.model}</div>
+          )}
+          {status && (
+            <div className="text-xs mt-2 opacity-70">
+              {status.tools_available} tools available · confirmation mode:{" "}
+              <strong>{status.confirmation_mode}</strong>
+            </div>
+          )}
+          {provider === "heuristic" && (
+            <div className="text-xs mt-2 leading-snug">
+              No LLM key found. Add an Anthropic or OpenAI key below for full
+              natural-language conversation. The agent will still work with
+              basic slash commands and quick actions.
+            </div>
+          )}
+        </div>
+        <button
+          onClick={refreshStatus}
+          disabled={loading}
+          className="p-2 hover:bg-white/50 rounded-lg transition disabled:opacity-50"
+          title="Refresh"
+        >
+          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+        </button>
+      </div>
+
+      <ToggleSetting
+        label="Enable AI Agent"
+        desc="Show the AI assistant button to all users"
+        value={bool("agent_enabled")}
+        onChange={v => updateSetting("agent_enabled", String(v))}
+        disabled={!isAdmin}
+      />
+
+      {/* Provider selection */}
+      <div className="border-t border-gray-100 pt-5">
+        <h4 className="text-sm font-semibold text-navy mb-3">LLM Provider</h4>
+        <div className="grid grid-cols-2 gap-5">
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1.5">
+              Provider
+            </label>
+            <select
+              value={s("agent_provider") || "auto"}
+              onChange={e => updateSetting("agent_provider", e.target.value)}
+              disabled={!isAdmin}
+              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white disabled:bg-gray-50"
+            >
+              <option value="auto">Auto (prefer Anthropic, fall back to OpenAI)</option>
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="openai">OpenAI</option>
+              <option value="heuristic">Basic mode (no LLM key needed)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1.5">
+              Confirmation Mode
+            </label>
+            <select
+              value={s("agent_confirmation_mode") || "writes_only"}
+              onChange={e => updateSetting("agent_confirmation_mode", e.target.value)}
+              disabled={!isAdmin}
+              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white disabled:bg-gray-50"
+            >
+              <option value="all">Confirm everything (paranoid)</option>
+              <option value="writes_only">Confirm writes (default)</option>
+              <option value="high_risk">Only high-risk (checkout, cancel)</option>
+              <option value="none">Skip all confirmations (fastest)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Anthropic */}
+      <div className="border-t border-gray-100 pt-5">
+        <h4 className="text-sm font-semibold text-purple-700 mb-3 flex items-center gap-2">
+          <Sparkles size={14} /> Anthropic Claude
+          {status?.anthropic_key_configured && (
+            <span className="text-[10px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-normal">
+              ✓ key configured
+            </span>
+          )}
+        </h4>
+        <div className="grid grid-cols-2 gap-5">
+          <SecretInput
+            label="Anthropic API Key"
+            settingKey="agent_anthropic_key"
+            value={s("agent_anthropic_key")}
+            onChange={v => updateSetting("agent_anthropic_key", v)}
+            showSecrets={showSecrets}
+            setShowSecrets={setShowSecrets}
+            disabled={!isAdmin}
+          />
+          <SettingInput
+            label="Anthropic Model"
+            value={s("agent_anthropic_model")}
+            onChange={v => updateSetting("agent_anthropic_model", v)}
+            disabled={!isAdmin}
+          />
+        </div>
+        <p className="text-[11px] text-gray-400 mt-2">
+          Recommended: <code className="bg-gray-100 px-1 rounded">claude-sonnet-4-5-20250929</code>.
+          Get a key at console.anthropic.com.
+        </p>
+      </div>
+
+      {/* OpenAI */}
+      <div className="border-t border-gray-100 pt-5">
+        <h4 className="text-sm font-semibold text-emerald-700 mb-3 flex items-center gap-2">
+          <Sparkles size={14} /> OpenAI
+          {status?.openai_key_configured && (
+            <span className="text-[10px] bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full font-normal">
+              ✓ key configured
+            </span>
+          )}
+        </h4>
+        <div className="grid grid-cols-2 gap-5">
+          <SecretInput
+            label="OpenAI API Key"
+            settingKey="agent_openai_key"
+            value={s("agent_openai_key")}
+            onChange={v => updateSetting("agent_openai_key", v)}
+            showSecrets={showSecrets}
+            setShowSecrets={setShowSecrets}
+            disabled={!isAdmin}
+          />
+          <SettingInput
+            label="OpenAI Model"
+            value={s("agent_openai_model")}
+            onChange={v => updateSetting("agent_openai_model", v)}
+            disabled={!isAdmin}
+          />
+        </div>
+        <p className="text-[11px] text-gray-400 mt-2">
+          Used as a fallback if Anthropic is unavailable. Recommended:
+          <code className="bg-gray-100 px-1 rounded ml-1">gpt-4o-mini</code> (cheap),
+          or <code className="bg-gray-100 px-1 rounded">gpt-4o</code> (higher quality).
+        </p>
+      </div>
+
+      {/* Quick reference */}
+      <div className="border-t border-gray-100 pt-5">
+        <h4 className="text-sm font-semibold text-navy mb-2">What can the agent do?</h4>
+        <ul className="text-xs text-gray-600 space-y-1 leading-relaxed list-disc pl-5">
+          <li>Natural-language check-ins ("Check in Ravi Kumar to room 102 for 3 nights")</li>
+          <li>Checkouts with auto-invoice generation</li>
+          <li>Customer search by name/phone, full stay history</li>
+          <li>Room status & housekeeping ("Mark room 105 clean")</li>
+          <li>Booking creation & cancellation</li>
+          <li>Live dashboard, overdue list, upcoming arrivals</li>
+          <li>Revenue reports for any date range</li>
+          <li>Custom SMS/email alerts to specific guests</li>
+          {isAdmin && <li>Agency partner management (admin only)</li>}
+        </ul>
+      </div>
     </div>
   );
 }

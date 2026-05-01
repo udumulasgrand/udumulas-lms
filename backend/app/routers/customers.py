@@ -71,6 +71,17 @@ def customer_to_dict(c: Customer, include_history: bool = False):
         "blacklist_reason": c.blacklist_reason,
         "imported_from_excel": c.imported_from_excel,
         "is_active": c.is_active,
+        "current_stay": next((
+            {
+                "checkin_id": ch.checkin_id,
+                "room_number": ch.room.room_number if ch.room else None,
+                "room_type": ch.room.room_type if ch.room else None,
+                "checkin_datetime": ch.checkin_datetime.isoformat(),
+                "tariff_per_night": float(ch.tariff_per_night)
+            }
+            for ch in (c.checkins or [])
+            if ch.status == CheckinStatus.active
+        ), None),
         "created_at": c.created_at.isoformat() if c.created_at else None,
     }
     if include_history:
@@ -127,6 +138,7 @@ def list_customers(
     id_number: Optional[str] = None,
     is_vip: Optional[bool] = None,
     blacklisted: Optional[bool] = None,
+    staying: Optional[bool] = None,
     page: int = 1, limit: int = 20,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
@@ -147,6 +159,8 @@ def list_customers(
         query = query.filter(Customer.is_vip == is_vip)
     if blacklisted is not None:
         query = query.filter(Customer.blacklisted == blacklisted)
+    if staying:
+        query = query.join(Checkin).filter(Checkin.status == CheckinStatus.active)
 
     total = query.count()
     customers = query.order_by(Customer.created_at.desc()).offset((page - 1) * limit).limit(limit).all()

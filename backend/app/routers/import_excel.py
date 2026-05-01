@@ -62,9 +62,8 @@ def download_template(db: Session = Depends(get_db), current_user=Depends(get_cu
     wb.save(stream)
     stream.seek(0)
 
-    from fastapi.responses import StreamingResponse
-    return StreamingResponse(
-        stream,
+    return Response(
+        content=stream.read(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=customer_import_template.xlsx"}
     )

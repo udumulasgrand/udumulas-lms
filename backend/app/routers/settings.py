@@ -38,7 +38,8 @@ def get_all_settings(db: Session = Depends(get_db), current_user=Depends(get_cur
 def get_public_settings(db: Session = Depends(get_db)):
     """Public settings like hotel name, logo - no auth needed."""
     public_keys = ["hotel_name", "hotel_tagline", "logo_path", "hotel_phone",
-                   "hotel_email", "hotel_address", "primary_color", "accent_color"]
+                   "hotel_email", "hotel_address", "primary_color", "accent_color",
+                   "agent_enabled"]
     settings = db.query(Setting).filter(Setting.setting_key.in_(public_keys)).all()
     return {s.setting_key: s.setting_value for s in settings}
 

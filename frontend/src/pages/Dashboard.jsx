@@ -57,14 +57,14 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-display font-bold text-navy">{settings.hotel_name}</h1>
           <p className="text-gray-500 text-sm mt-0.5">Operations Dashboard</p>
         </div>
-        <div className="flex gap-2 w-full sm:w-auto">
+        <div className="flex gap-2">
           <button onClick={() => navigate('/checkins')}
-            className="btn-primary flex-1 sm:flex-none flex items-center justify-center gap-2 text-sm">
+            className="btn-primary flex items-center gap-2 text-sm">
             <Zap size={14} /> New Check-in
           </button>
         </div>

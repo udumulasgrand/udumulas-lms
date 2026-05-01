@@ -11,7 +11,7 @@ load_dotenv()
 from .database import Base, engine
 from .routers import (auth, customers, rooms, checkins, alerts, reports,
                       settings, import_excel, agencies, partner_api,
-                      bookings, audit)
+                      bookings, audit, agent)
 from .services.scheduler import start_scheduler, stop_scheduler
 
 # ─── Logging ──────────────────────────────────────────────────────────
@@ -112,6 +112,22 @@ def seed_initial_data():
                 # Partner / agency defaults
                 ("partner_default_commission_pct", "10", "partner", "Default commission % for new agencies", False),
                 ("partner_webhook_max_attempts", "5", "partner", "Max webhook retry attempts", False),
+
+                # AI Agent
+                ("agent_provider", "auto", "agent",
+                 "LLM backend: auto | anthropic | openai | heuristic", False),
+                ("agent_anthropic_key", "", "agent",
+                 "Anthropic API key (overrides ANTHROPIC_API_KEY env var)", True),
+                ("agent_anthropic_model", "claude-sonnet-4-5-20250929", "agent",
+                 "Anthropic model name", False),
+                ("agent_openai_key", "", "agent",
+                 "OpenAI API key (overrides OPENAI_API_KEY env var)", True),
+                ("agent_openai_model", "gpt-4o-mini", "agent",
+                 "OpenAI model name", False),
+                ("agent_confirmation_mode", "writes_only", "agent",
+                 "When to ask user to confirm: all | writes_only | high_risk | none", False),
+                ("agent_enabled", "true", "agent",
+                 "Master toggle for the AI agent", False),
             ]
             for key, val, group, desc, sensitive in settings_data:
                 db.add(Setting(setting_key=key, setting_value=val,
@@ -184,6 +200,7 @@ app.include_router(bookings.router)
 app.include_router(agencies.router)
 app.include_router(audit.router)
 app.include_router(partner_api.router)
+app.include_router(agent.router)
 
 
 @app.get("/")

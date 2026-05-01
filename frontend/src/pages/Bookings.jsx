@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { Calendar, Search, Filter, RefreshCw, ExternalLink, X, Building2 } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { bookingsAPI } from '../services/api'
+import BookingModal from '../components/bookings/BookingModal'
 
 const STATUS_COLORS = {
   pending:    'bg-amber-100 text-amber-800',
@@ -26,6 +27,7 @@ export default function Bookings() {
   const [page, setPage]         = useState(1)
   const [total, setTotal]       = useState(0)
   const [selected, setSelected] = useState(null)
+  const [showCreateModal, setShowCreateModal] = useState(false)
   const limit = 25
 
   const load = async () => {
@@ -67,9 +69,14 @@ export default function Bookings() {
           <h1 className="text-2xl font-display font-bold text-navy">Bookings & Reservations</h1>
           <p className="text-gray-500 text-sm">{total} bookings · all sources combined</p>
         </div>
-        <button onClick={load} className="btn-outline flex items-center gap-2 text-sm">
-          <RefreshCw size={14} /> Refresh
-        </button>
+        <div className="flex items-center gap-3">
+          <button onClick={() => setShowCreateModal(true)} className="px-5 py-2.5 bg-navy text-white rounded-xl font-bold flex items-center gap-2 hover:bg-navy-dark transition-all shadow-lg shadow-navy/20">
+            <Calendar size={16} /> New Booking
+          </button>
+          <button onClick={load} className="btn-outline flex items-center gap-2 text-sm">
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -172,6 +179,14 @@ export default function Bookings() {
                     className="btn-outline disabled:opacity-40">Next</button>
           </div>
         </>
+      )}
+
+      {/* Create Modal */}
+      {showCreateModal && (
+        <BookingModal 
+          onClose={() => setShowCreateModal(false)}
+          onSuccess={() => { setShowCreateModal(false); load(); }}
+        />
       )}
 
       {/* Detail modal */}
