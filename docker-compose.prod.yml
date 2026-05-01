@@ -72,12 +72,6 @@ services:
         condition: service_healthy
     expose:
       - "80"
-    healthcheck:
-      test: ["CMD-SHELL", "nc -z localhost 80 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
     logging:
       driver: "json-file"
       options:
@@ -89,7 +83,7 @@ services:
     restart: unless-stopped
     depends_on:
       frontend:
-        condition: service_healthy
+        condition: service_started
       backend:
         condition: service_healthy
     volumes:
