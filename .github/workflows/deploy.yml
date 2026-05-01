@@ -60,14 +60,17 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
               ${EC2_USER}@${EC2_HOST} "mkdir -p /opt/udumulas-lms/nginx/conf.d /opt/udumulas-lms/nginx/certs && \
               cat > /opt/udumulas-lms/nginx/conf.d/default.conf <<'EOF'
-              upstream lms_backend  { server backend:8000; }
-              upstream lms_frontend { server frontend:80;  }
               server {
                   listen 80 default_server;
                   server_name _;
                   client_max_body_size 25M;
+                  
+                  resolver 127.0.0.11 valid=30s;
+                  set \$backend_url http://backend:8000;
+                  set \$frontend_url http://frontend:80;
+
                   location /api/ {
-                      proxy_pass http://lms_backend/api/;
+                      proxy_pass \$backend_url/api/;
                       proxy_http_version 1.1;
                       proxy_set_header Host \$host;
                       proxy_set_header X-Real-IP \$remote_addr;
@@ -75,10 +78,10 @@ jobs:
                       proxy_set_header X-Forwarded-Proto \$scheme;
                       proxy_read_timeout 60s;
                   }
-                  location /uploads/ { proxy_pass http://lms_backend/uploads/; proxy_set_header Host \$host; }
-                  location /docs { proxy_pass http://lms_backend/docs; }
-                  location /health { proxy_pass http://lms_backend/health; access_log off; }
-                  location / { proxy_pass http://lms_frontend/; proxy_set_header Host \$host; }
+                  location /uploads/ { proxy_pass \$backend_url/uploads/; proxy_set_header Host \$host; }
+                  location /docs { proxy_pass \$backend_url/docs; }
+                  location /health { proxy_pass \$backend_url/health; access_log off; }
+                  location / { proxy_pass \$frontend_url/; proxy_set_header Host \$host; }
               }
               EOF
               ls -l /opt/udumulas-lms/nginx/conf.d/default.conf"
@@ -90,9 +93,9 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
               ${EC2_USER}@${EC2_HOST} "cd /opt/udumulas-lms && \
+              if [ ! -f .env.production ]; then echo 'FATAL: .env.production missing! Run ec2-bootstrap.sh on the server first.' && exit 1; fi && \
               sudo systemctl stop nginx || true && \
               docker system prune -af && \
-              docker builder prune -af && \
               docker compose -f docker-compose.prod.yml --env-file .env.production pull && \
               docker compose -f docker-compose.prod.yml --env-file .env.production build && \
               docker compose -f docker-compose.prod.yml --env-file .env.production up -d --force-recreate --remove-orphans && \
