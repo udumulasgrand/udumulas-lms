@@ -86,7 +86,17 @@ jobs:
           
           echo "Checking service status internally on EC2..."
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
-              ${EC2_USER}@${EC2_HOST} "curl -fsS http://localhost/health || (docker compose -f /opt/udumulas-lms/docker-compose.prod.yml logs --tail=50 nginx && exit 1)"
+              ${EC2_USER}@${EC2_HOST} "cd /opt/udumulas-lms && \
+              echo '--- Container Status ---' && \
+              docker compose -f docker-compose.prod.yml ps && \
+              echo '--- Health Check ---' && \
+              if curl -fsS http://localhost/health; then \
+                echo '✓ Internal health check passed'; \
+              else \
+                echo '✗ Internal health check failed! Fetching logs...'; \
+                docker compose -f docker-compose.prod.yml logs --tail=50; \
+                exit 1; \
+              fi"
           
           echo "Checking service status externally..."
           for i in 1 2 3 4 5; do
