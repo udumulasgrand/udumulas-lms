@@ -93,6 +93,8 @@ jobs:
               ${EC2_USER}@${EC2_HOST} "cd /opt/udumulas-lms && \
               echo '--- Container Status ---' && \
               docker compose -f docker-compose.prod.yml ps && \
+              echo '--- Database List ---' && \
+              docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db psql -U ${POSTGRES_USER:-lms} -c \"\\l\" && \
               echo '--- API Health Check ---' && \
               if curl -fsS http://localhost/api/health; then \
                 echo '✓ API Health check passed'; \
