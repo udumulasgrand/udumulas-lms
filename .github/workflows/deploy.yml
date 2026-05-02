@@ -94,7 +94,7 @@ jobs:
               echo '--- Container Status ---' && \
               docker compose -f docker-compose.prod.yml ps && \
               echo '--- Database List ---' && \
-              docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db psql -U ${POSTGRES_USER:-lms} -c \"\\l\" && \
+              docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db psql -U ${POSTGRES_USER:-lms} -d postgres -c \"\\l\" && \
               echo '--- API Health Check ---' && \
               if curl -fsS http://localhost/api/health; then \
                 echo '✓ API Health check passed'; \
