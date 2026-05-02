@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import React, { useState, useEffect } from 'react'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import AgentBadge from '../Agent/AgentBadge'
@@ -26,17 +26,49 @@ const navItems = [
 export default function Layout() {
   const { user, logout, isAdmin } = useAuth()
   const { settings } = useSettings()
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 1024)
   const navigate = useNavigate()
+  const location = useLocation()
+
+  // Track viewport size
+  useEffect(() => {
+    const handleResize = () => {
+      const desktop = window.innerWidth >= 1024
+      setIsDesktop(desktop)
+      if (!desktop) setSidebarOpen(false)
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  // Close mobile sidebar on navigation
+  useEffect(() => {
+    if (!isDesktop) setSidebarOpen(false)
+  }, [location.pathname, isDesktop])
 
   const logoSrc = settings.logo_path?.startsWith('/uploads')
     ? settings.logo_path
     : '/logo.jpg'
 
+  const showSidebar = isDesktop || sidebarOpen
+
   return (
     <div className="flex h-screen overflow-hidden bg-[#FDF8EE]">
+      {/* Mobile overlay */}
+      {sidebarOpen && !isDesktop && (
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className={`${sidebarOpen ? 'w-64' : 'w-16'} flex-shrink-0 bg-navy text-white flex flex-col transition-all duration-300 shadow-xl`}>
+      <aside className={`
+        ${showSidebar ? 'translate-x-0' : '-translate-x-full'}
+        ${isDesktop ? 'relative w-64' : 'fixed inset-y-0 left-0 w-64 z-50'}
+        flex-shrink-0 bg-navy text-white flex flex-col transition-transform duration-300 shadow-xl
+      `}>
         {/* Logo area */}
         <div className="p-4 border-b border-white/10 flex items-center gap-3 min-h-[72px]">
           <img
@@ -45,15 +77,19 @@ export default function Layout() {
             className="w-10 h-10 rounded-full object-cover ring-2 ring-gold flex-shrink-0"
             onError={e => { e.target.src = '/logo.jpg' }}
           />
-          {sidebarOpen && (
-            <div className="overflow-hidden">
-              <h1 className="font-display font-bold text-gold text-sm leading-tight line-clamp-1">
-                {settings.hotel_name}
-              </h1>
-              <p className="text-[10px] text-white/50 leading-tight mt-0.5 line-clamp-2">
-                {settings.hotel_tagline}
-              </p>
-            </div>
+          <div className="overflow-hidden flex-1">
+            <h1 className="font-display font-bold text-gold text-sm leading-tight line-clamp-1">
+              {settings.hotel_name}
+            </h1>
+            <p className="text-[10px] text-white/50 leading-tight mt-0.5 line-clamp-2">
+              {settings.hotel_tagline}
+            </p>
+          </div>
+          {/* Close button on mobile */}
+          {!isDesktop && (
+            <button onClick={() => setSidebarOpen(false)} className="text-white/50 hover:text-white lg:hidden">
+              <X size={20} />
+            </button>
           )}
         </div>
 
@@ -73,7 +109,7 @@ export default function Layout() {
                 }
               >
                 <Icon size={18} className="flex-shrink-0" />
-                {sidebarOpen && <span>{label}</span>}
+                <span>{label}</span>
               </NavLink>
             )
           })}
@@ -81,50 +117,47 @@ export default function Layout() {
 
         {/* User info */}
         <div className="p-4 border-t border-white/10">
-          {sidebarOpen ? (
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-gold/30 flex items-center justify-center flex-shrink-0">
-                <span className="text-gold font-bold text-sm">
-                  {user?.full_name?.[0] || 'A'}
-                </span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-white text-xs font-semibold truncate">{user?.full_name}</p>
-                <p className="text-white/50 text-[10px] flex items-center gap-1">
-                  {user?.role === 'admin' && <Shield size={10} className="text-gold" />}
-                  {user?.role}
-                </p>
-              </div>
-              <button onClick={logout} className="text-white/50 hover:text-red-400 transition-colors" title="Logout">
-                <LogOut size={16} />
-              </button>
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-full bg-gold/30 flex items-center justify-center flex-shrink-0">
+              <span className="text-gold font-bold text-sm">
+                {user?.full_name?.[0] || 'A'}
+              </span>
             </div>
-          ) : (
-            <button onClick={logout} className="w-full flex justify-center text-white/50 hover:text-red-400" title="Logout">
-              <LogOut size={18} />
+            <div className="flex-1 min-w-0">
+              <p className="text-white text-xs font-semibold truncate">{user?.full_name}</p>
+              <p className="text-white/50 text-[10px] flex items-center gap-1">
+                {user?.role === 'admin' && <Shield size={10} className="text-gold" />}
+                {user?.role}
+              </p>
+            </div>
+            <button onClick={logout} className="text-white/50 hover:text-red-400 transition-colors" title="Logout">
+              <LogOut size={16} />
             </button>
-          )}
+          </div>
         </div>
       </aside>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Top bar */}
-        <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-4 shadow-sm">
+        <header className="bg-white border-b border-gray-200 px-3 sm:px-4 py-3 flex items-center gap-3 sm:gap-4 shadow-sm">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="text-navy/60 hover:text-navy transition-colors"
+            className="text-navy/60 hover:text-navy transition-colors flex-shrink-0"
           >
-            {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+            {sidebarOpen && isDesktop ? <X size={20} /> : <Menu size={20} />}
           </button>
           <div className="flex-1" />
-          <span className="text-xs text-gray-400 font-body">
+          <span className="text-xs text-gray-400 font-body hidden sm:block">
             {new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+          </span>
+          <span className="text-xs text-gray-400 font-body sm:hidden">
+            {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
           </span>
         </header>
 
         {/* Page content */}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6">
           <Outlet />
         </main>
       </div>

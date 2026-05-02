@@ -66,52 +66,55 @@ export default function Rooms() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-display font-bold text-navy">Room Management</h1>
-          <p className="text-gray-500 text-sm">
+          <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">Room Management</h1>
+          <p className="text-xs sm:text-sm text-gray-500">
             {rooms.length} rooms · {statCounts.available || 0} available · {statCounts.occupied || 0} occupied
           </p>
         </div>
-        <button onClick={fetchRooms} className="btn-outline flex items-center gap-2 text-sm">
+        <button onClick={fetchRooms} className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-600 hover:bg-gray-50 transition-colors w-full sm:w-auto">
           <RefreshCw size={14} /> Refresh
         </button>
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap gap-3 text-sm">
+      <div className="flex flex-wrap gap-x-4 gap-y-2 text-[11px] sm:text-xs bg-white/50 p-3 rounded-xl border border-gray-100">
         {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
           <div key={key} className="flex items-center gap-1.5">
-            <div className={`w-3 h-3 rounded-full ${cfg.dot}`} />
-            <span className="text-gray-600">{cfg.label} ({statCounts[key] || 0})</span>
+            <div className={`w-2.5 h-2.5 rounded-full ${cfg.dot}`} />
+            <span className="text-gray-600 font-medium">{cfg.label} ({statCounts[key] || 0})</span>
           </div>
         ))}
       </div>
 
       {/* Filters */}
-      <div className="card py-4">
-        <div className="flex flex-wrap gap-3 items-center">
-          <Filter size={16} className="text-gray-400" />
-          <div className="flex flex-wrap gap-2">
-            {['all', 'available', 'occupied', 'checkout_due', 'maintenance'].map(f => (
-              <button key={f} onClick={() => setFilter(f)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                  filter === f ? 'bg-navy text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}>
-                {f === 'all' ? 'All' : f.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}
-              </button>
-            ))}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            <Filter size={14} className="text-gray-400 flex-shrink-0" />
+            <div className="flex gap-2">
+              {['all', 'available', 'occupied', 'checkout_due', 'maintenance'].map(f => (
+                <button key={f} onClick={() => setFilter(f)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
+                    filter === f ? 'bg-navy text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}>
+                  {f === 'all' ? 'All' : f.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="h-4 w-px bg-gray-300 hidden sm:block" />
-          <div className="flex flex-wrap gap-2">
-            {['all', 'deluxe', 'ac', 'non_ac', 'house'].map(t => (
-              <button key={t} onClick={() => setTypeFilter(t)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                  typeFilter === t ? 'bg-gold text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}>
-                {t === 'all' ? 'All Types' : t.replace('_', ' ').toUpperCase()}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 border-t border-gray-50 pt-3">
+             <div className="flex gap-2">
+              {['all', 'deluxe', 'ac', 'non_ac', 'house'].map(t => (
+                <button key={t} onClick={() => setTypeFilter(t)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
+                    typeFilter === t ? 'bg-gold text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}>
+                  {t === 'all' ? 'All Types' : t.replace('_', ' ').toUpperCase()}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

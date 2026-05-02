@@ -104,14 +104,14 @@ export default function Reports() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-playfair text-2xl font-bold text-navy">Reports & Analytics</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
+          <h1 className="font-playfair text-xl sm:text-2xl font-bold text-navy">Reports & Analytics</h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
             {new Date(dateRange.from).toLocaleDateString("en-IN")} — {new Date(dateRange.to).toLocaleDateString("en-IN")}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             onClick={fetchReports}
             className="p-2 border border-gray-200 rounded-xl text-gray-500 hover:bg-gray-50 transition-colors"
@@ -121,14 +121,14 @@ export default function Reports() {
           <button
             onClick={() => handleExport("excel")}
             disabled={exporting}
-            className="flex items-center gap-2 px-4 py-2 border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-60"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 sm:px-4 py-2 border border-gray-200 rounded-xl text-xs sm:text-sm text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-60"
           >
             <Download size={14} /> Excel
           </button>
           <button
             onClick={() => handleExport("pdf")}
             disabled={exporting}
-            className="btn-gold flex items-center gap-2"
+            className="flex-1 sm:flex-none btn-gold flex items-center justify-center gap-2 text-xs sm:text-sm"
           >
             <Download size={14} /> PDF Report
           </button>
@@ -138,12 +138,12 @@ export default function Reports() {
       {/* Period Selector */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
         <div className="flex flex-wrap gap-3 items-center">
-          <div className="flex gap-1 bg-gray-100 rounded-xl p-1">
+          <div className="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto no-scrollbar max-w-full">
             {[["week", "Week"], ["month", "Month"], ["quarter", "Quarter"], ["year", "Year"], ["custom", "Custom"]].map(([val, label]) => (
               <button
                 key={val}
                 onClick={() => handlePeriodChange(val)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                className={`px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-all ${
                   period === val ? "bg-white text-navy shadow-sm" : "text-gray-600 hover:text-gray-800"
                 }`}
               >
@@ -152,19 +152,19 @@ export default function Reports() {
             ))}
           </div>
           {period === "custom" && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <input
                 type="date"
                 value={dateRange.from}
                 onChange={e => setDateRange(d => ({ ...d, from: e.target.value }))}
-                className="px-3 py-1.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold"
+                className="flex-1 sm:flex-none px-3 py-1.5 text-xs sm:text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold"
               />
-              <span className="text-gray-400 text-sm">to</span>
+              <span className="text-gray-400 text-xs">to</span>
               <input
                 type="date"
                 value={dateRange.to}
                 onChange={e => setDateRange(d => ({ ...d, to: e.target.value }))}
-                className="px-3 py-1.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold"
+                className="flex-1 sm:flex-none px-3 py-1.5 text-xs sm:text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold"
               />
             </div>
           )}
@@ -172,7 +172,7 @@ export default function Reports() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <KPICard
           label="Total Revenue"
           value={summary ? formatCurrency(summary.total_revenue || 0) : "—"}
@@ -290,8 +290,8 @@ export default function Reports() {
               {Array(5).fill(0).map((_, i) => <div key={i} className="h-10 bg-gray-100 rounded-xl animate-pulse" />)}
             </div>
           ) : (
-            <div className="overflow-auto max-h-64">
-              <table className="w-full text-sm">
+            <div className="overflow-x-auto -mx-6 px-6">
+              <table className="w-full text-sm min-w-[500px]">
                 <thead>
                   <tr className="text-xs text-gray-500 uppercase tracking-wider border-b border-gray-100">
                     <th className="text-left py-2">Room Type</th>

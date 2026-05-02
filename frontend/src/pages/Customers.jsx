@@ -31,6 +31,13 @@ export default function Customers() {
     deposit_refunded: 0
   });
   const pageSize = 20;
+  const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 1024);
+
+  useEffect(() => {
+    const handleResize = () => setIsDesktop(window.innerWidth >= 1024);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   const fetchCustomers = useCallback(async () => {
     setLoading(true);
@@ -104,9 +111,9 @@ export default function Customers() {
   const totalPages = Math.ceil(total / pageSize);
 
   return (
-    <div className="flex h-full gap-4" style={{ height: "calc(100vh - 80px)" }}>
+    <div className="flex flex-col lg:flex-row h-full gap-4" style={{ height: "calc(100vh - 80px)" }}>
       {/* Left Panel */}
-      <div className="w-96 flex flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className={`${selected && !isDesktop ? 'hidden' : 'flex'} w-full lg:w-96 flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex-shrink-0`}>
         {/* Search & Filter */}
         <div className="p-4 border-b border-gray-100 space-y-3">
           <div className="flex items-center justify-between mb-1">
@@ -227,7 +234,7 @@ export default function Customers() {
       </div>
 
       {/* Right Panel — Customer Detail */}
-      <div className="flex-1 overflow-y-auto">
+      <div className={`${!selected && !isDesktop ? 'hidden' : ''} flex-1 overflow-y-auto`}>
         {!selected ? (
           <div className="h-full flex items-center justify-center text-gray-400">
             <div className="text-center">
@@ -238,6 +245,15 @@ export default function Customers() {
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Mobile back button */}
+            {!isDesktop && (
+              <button
+                onClick={() => setSelected(null)}
+                className="flex items-center gap-2 text-sm text-navy font-medium hover:text-gold transition-colors mb-2"
+              >
+                ← Back to list
+              </button>
+            )}
             {/* Profile Card */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
               <div className="bg-gradient-to-r from-navy to-navy/80 p-6 text-white">
@@ -302,7 +318,7 @@ export default function Customers() {
                 </div>
               )}
 
-              <div className="p-6 grid grid-cols-3 gap-4">
+              <div className="p-4 sm:p-6 grid grid-cols-2 sm:grid-cols-3 gap-4">
                 <DetailItem icon={<Phone size={14} />} label="Phone" value={selected.phone} />
                 <DetailItem icon={<User size={14} />} label="ID Type" value={selected.id_type || "—"} />
                 <DetailItem icon={<Shield size={14} />} label="ID Number" value={selected.id_number || "—"} />

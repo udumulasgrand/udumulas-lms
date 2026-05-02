@@ -64,17 +64,17 @@ export default function Bookings() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-display font-bold text-navy">Bookings & Reservations</h1>
-          <p className="text-gray-500 text-sm">{total} bookings · all sources combined</p>
+          <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">Bookings & Reservations</h1>
+          <p className="text-xs sm:text-sm text-gray-500">{total} bookings · all sources combined</p>
         </div>
-        <div className="flex items-center gap-3">
-          <button onClick={() => setShowCreateModal(true)} className="px-5 py-2.5 bg-navy text-white rounded-xl font-bold flex items-center gap-2 hover:bg-navy-dark transition-all shadow-lg shadow-navy/20">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <button onClick={() => setShowCreateModal(true)} className="flex-1 sm:flex-none px-4 py-2.5 bg-navy text-white rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-navy-dark transition-all shadow-lg shadow-navy/20 text-sm">
             <Calendar size={16} /> New Booking
           </button>
-          <button onClick={load} className="btn-outline flex items-center gap-2 text-sm">
-            <RefreshCw size={14} /> Refresh
+          <button onClick={load} className="p-2.5 border border-gray-200 rounded-xl text-gray-500 hover:bg-gray-50 transition-colors">
+            <RefreshCw size={16} />
           </button>
         </div>
       </div>
@@ -117,7 +117,44 @@ export default function Bookings() {
         <div className="card text-center py-12 text-gray-500">No bookings match your filters.</div>
       ) : (
         <>
-          <div className="card overflow-x-auto p-0">
+          {/* Mobile Card View */}
+          <div className="md:hidden space-y-3">
+            {bookings.map(b => (
+              <div key={b.booking_id} onClick={() => setSelected(b)} 
+                   className="bg-white rounded-xl p-4 border border-gray-100 shadow-sm active:bg-gray-50">
+                <div className="flex justify-between items-start mb-2">
+                  <div>
+                    <p className="text-xs font-mono text-gray-400">{b.booking_ref}</p>
+                    <p className="font-bold text-navy">{b.guest_name}</p>
+                  </div>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${STATUS_COLORS[b.status] || ''}`}>
+                    {b.status.toUpperCase()}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs mb-3">
+                  <div>
+                    <p className="text-gray-400">Stay</p>
+                    <p className="font-medium">{b.checkin_date} ({b.nights}n)</p>
+                  </div>
+                  <div>
+                    <p className="text-gray-400">Total</p>
+                    <p className="font-bold text-navy">₹{b.total_amount.toLocaleString('en-IN')}</p>
+                  </div>
+                </div>
+                <div className="flex justify-between items-center pt-2 border-t border-gray-50">
+                  <span className={`text-[10px] font-medium ${SOURCE_COLORS[b.source] || ''}`}>
+                    {b.agency_name || (b.source || '').replace('_', ' ').toUpperCase()}
+                  </span>
+                  <span className="text-[10px] bg-gray-100 px-2 py-0.5 rounded text-gray-600">
+                    Room {b.room_number || 'Unassigned'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block card overflow-x-auto p-0">
             <table className="data-table">
               <thead>
                 <tr>
@@ -154,9 +191,6 @@ export default function Bookings() {
                     </td>
                     <td>
                       <div className="font-semibold">₹{b.total_amount.toLocaleString('en-IN')}</div>
-                      {b.commission_amount > 0 && (
-                        <div className="text-[10px] text-gray-500">commission ₹{b.commission_amount.toLocaleString('en-IN')}</div>
-                      )}
                     </td>
                     <td>
                       <span className={`text-xs px-2 py-1 rounded-full font-semibold ${STATUS_COLORS[b.status] || ''}`}>
@@ -171,12 +205,12 @@ export default function Bookings() {
           </div>
 
           {/* Pagination */}
-          <div className="flex justify-center gap-2 text-sm">
+          <div className="flex justify-center gap-2 text-sm mt-4">
             <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}
-                    className="btn-outline disabled:opacity-40">Prev</button>
+                    className="px-3 py-1.5 border rounded-lg disabled:opacity-40 hover:bg-gray-50 transition-colors">Prev</button>
             <span className="self-center text-gray-500">Page {page} of {totalPages}</span>
             <button disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}
-                    className="btn-outline disabled:opacity-40">Next</button>
+                    className="px-3 py-1.5 border rounded-lg disabled:opacity-40 hover:bg-gray-50 transition-colors">Next</button>
           </div>
         </>
       )}

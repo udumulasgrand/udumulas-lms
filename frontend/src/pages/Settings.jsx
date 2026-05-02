@@ -117,24 +117,24 @@ export default function Settings() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-playfair text-2xl font-bold text-navy">Settings</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Configure hotel, billing, and notification preferences</p>
+          <h1 className="font-playfair text-xl sm:text-2xl font-bold text-navy">Settings</h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">Configure hotel, billing, and notification preferences</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           {hasChanges && (
-            <span className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
-              <AlertTriangle size={12} /> Unsaved changes
+            <span className="hidden sm:flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
+              <AlertTriangle size={12} /> Unsaved
             </span>
           )}
           <button
             onClick={handleReview}
             disabled={saving || !isAdmin}
-            className="btn-gold flex items-center gap-2 disabled:opacity-60"
+            className="flex-1 sm:flex-none btn-gold flex items-center justify-center gap-2 disabled:opacity-60 text-sm py-2.5 sm:py-2"
           >
             {saving ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
-            {saving ? "Saving..." : "Review Changes ➔"}
+            {saving ? "Saving..." : "Review & Save"}
           </button>
         </div>
       </div>
@@ -146,18 +146,18 @@ export default function Settings() {
         </div>
       )}
 
-      <div className="flex gap-5" style={{ minHeight: "60vh" }}>
-        {/* Sidebar */}
-        <div className="w-48 flex-shrink-0">
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="flex flex-col lg:flex-row gap-5" style={{ minHeight: "60vh" }}>
+        {/* Sidebar / Tabs */}
+        <div className="w-full lg:w-48 flex-shrink-0">
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto no-scrollbar lg:overflow-hidden flex lg:flex-col">
             {SETTING_GROUPS.map(g => (
               <button
                 key={g.id}
                 onClick={() => setActiveGroup(g.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 text-sm font-medium transition-colors text-left ${
+                className={`flex-1 lg:flex-none flex items-center justify-center lg:justify-start gap-3 px-4 py-3 text-xs sm:text-sm font-medium transition-colors text-left whitespace-nowrap ${
                   activeGroup === g.id
                     ? "bg-navy text-white"
-                    : "text-gray-700 hover:bg-gray-50"
+                    : "text-gray-700 hover:bg-gray-50 border-b lg:border-b-0 lg:border-r border-gray-50"
                 }`}
               >
                 <span className={activeGroup === g.id ? "text-gold" : "text-gray-400"}>{g.icon}</span>
@@ -185,8 +185,8 @@ export default function Settings() {
                   {/* Logo Upload */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-3">Hotel Logo</label>
-                    <div className="flex items-center gap-5">
-                      <div className="w-24 h-24 rounded-2xl border-2 border-gray-200 overflow-hidden bg-gray-50 flex items-center justify-center">
+                    <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
+                      <div className="w-24 h-24 rounded-2xl border-2 border-gray-200 overflow-hidden bg-gray-50 flex items-center justify-center flex-shrink-0">
                         {logoPreview ? (
                           <img src={logoPreview} alt="logo preview" className="w-full h-full object-contain" />
                         ) : s("logo_path") ? (
@@ -196,16 +196,16 @@ export default function Settings() {
                         )}
                       </div>
                       {isAdmin && (
-                        <div>
+                        <div className="text-center sm:text-left">
                           <input ref={logoRef} type="file" accept="image/*" className="hidden" onChange={handleLogoChange} />
                           <button
                             onClick={() => logoRef.current.click()}
-                            className="flex items-center gap-2 px-4 py-2 border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                            className="inline-flex items-center gap-2 px-4 py-2 border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors"
                           >
                             <Upload size={14} /> Upload Logo
                           </button>
-                          <p className="text-xs text-gray-400 mt-1.5">PNG, JPG up to 2MB. Recommended: 200×200px</p>
-                          {logoFile && <p className="text-xs text-green-600 mt-1">✓ {logoFile.name} ready to save</p>}
+                          <p className="text-[10px] sm:text-xs text-gray-400 mt-1.5 uppercase font-bold">PNG, JPG up to 2MB</p>
+                          {logoFile && <p className="text-xs text-green-600 mt-1">✓ {logoFile.name} ready</p>}
                         </div>
                       )}
                     </div>
@@ -243,7 +243,7 @@ export default function Settings() {
                       disabled={!isAdmin}
                     />
                     {bool("gst_enabled") && (
-                      <div className="grid grid-cols-2 gap-5 pl-4 border-l-2 border-gray-100">
+                      <div className="grid grid-cols-1 xs:grid-cols-2 gap-4 sm:gap-5 pl-4 border-l-2 border-gray-100">
                         <SettingInput label="GST Rate (%)" type="number" value={s("gst_rate")} onChange={v => updateSetting("gst_rate", v)} disabled={!isAdmin} />
                         <SettingInput label="GST Threshold (₹)" type="number" value={s("gst_threshold")} onChange={v => updateSetting("gst_threshold", v)} disabled={!isAdmin} />
                       </div>
@@ -309,7 +309,7 @@ export default function Settings() {
                         <SettingInput label="SMTP Host" value={s("smtp_host")} onChange={v => updateSetting("smtp_host", v)} disabled={!isAdmin} />
                         <SettingInput label="SMTP Port" type="number" value={s("smtp_port")} onChange={v => updateSetting("smtp_port", v)} disabled={!isAdmin} />
                         <SettingInput label="SMTP Username" value={s("smtp_username")} onChange={v => updateSetting("smtp_username", v)} disabled={!isAdmin} />
-                        <SecretInput label="SMTP Password" settingKey="smtp_password" value={s("smtp_password")} onChange={v => updateSetting("smtp_password", v)} showSecrets={showSecrets} setShowSecrets={setShowSecrets} disabled={!isAdmin} />
+                        <SettingInput label="SMTP Password" type="password" value={s("smtp_password")} onChange={v => updateSetting("smtp_password", v)} disabled={!isAdmin} />
                         <SettingInput label="From Name" value={s("email_from_name")} onChange={v => updateSetting("email_from_name", v)} disabled={!isAdmin} />
                         <SettingInput label="From Email" type="email" value={s("email_from_address")} onChange={v => updateSetting("email_from_address", v)} disabled={!isAdmin} />
                         <div className="flex items-end col-span-2">
@@ -329,7 +329,7 @@ export default function Settings() {
                   {/* Notification schedule */}
                   <div className="border-t border-gray-100 pt-5 space-y-4">
                     <SectionHeader title="Notification Schedule" desc="When automated alerts are sent" />
-                    <div className="grid grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <SettingInput label="Checkout Reminder (hour)" type="number" value={s("checkout_reminder_hour")} onChange={v => updateSetting("checkout_reminder_hour", v)} disabled={!isAdmin} />
                       <SettingInput label="Overdue Alert (hour)" type="number" value={s("overdue_alert_hour")} onChange={v => updateSetting("overdue_alert_hour", v)} disabled={!isAdmin} />
                       <SettingInput label="Daily Summary (hour)" type="number" value={s("daily_summary_hour")} onChange={v => updateSetting("daily_summary_hour", v)} disabled={!isAdmin} />

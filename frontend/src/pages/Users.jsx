@@ -56,24 +56,24 @@ export default function Users() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-playfair text-2xl font-bold text-navy">Staff Management</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Manage system users and access levels</p>
+          <h1 className="font-playfair text-xl sm:text-2xl font-bold text-navy">Staff Management</h1>
+          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">Manage system users and access levels</p>
         </div>
-        <div className="flex gap-3">
-          <button onClick={fetchUsers} className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50">
-            <RefreshCw size={14} /> Refresh
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <button onClick={fetchUsers} className="p-2.5 border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors">
+            <RefreshCw size={16} />
           </button>
-          <button onClick={() => setShowAddModal(true)} className="btn-gold flex items-center gap-2">
+          <button onClick={() => setShowAddModal(true)} className="flex-1 sm:flex-none btn-gold flex items-center justify-center gap-2 text-sm py-2.5 sm:py-2">
             <UserPlus size={16} /> Add Staff
           </button>
         </div>
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
+        <div className="overflow-x-auto -mx-6 px-6">
+          <table className="w-full min-w-[700px]">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">
                 <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">User</th>

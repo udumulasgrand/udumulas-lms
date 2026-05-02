@@ -57,9 +57,9 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-display font-bold text-navy">{settings.hotel_name}</h1>
+          <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">{settings.hotel_name}</h1>
           <p className="text-gray-500 text-sm mt-0.5">Operations Dashboard</p>
         </div>
         <div className="flex gap-2">
@@ -71,7 +71,7 @@ export default function Dashboard() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
         {kpiCards.map((k, i) => (
           <div key={i}
             className={`kpi-card ${k.onClick ? 'cursor-pointer hover:ring-2 hover:ring-navy/20' : ''} ${k.alert ? 'ring-2 ring-red-300' : ''}`}
@@ -89,7 +89,7 @@ export default function Dashboard() {
       </div>
 
       {/* Charts row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         {/* Room breakdown */}
         <div className="card">
           <h3 className="font-display font-semibold text-navy mb-4">Room Availability</h3>
@@ -164,7 +164,7 @@ export default function Dashboard() {
       </div>
 
       {/* Quick actions */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         {[
           { label: 'Room Availability', icon: '🏨', to: '/rooms?filter=available' },
           { label: 'Search Customer', icon: '🔍', to: '/customers' },

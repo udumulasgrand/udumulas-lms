@@ -72,18 +72,18 @@ export default function Agencies() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-display font-bold text-navy">Agency Partners</h1>
-          <p className="text-gray-500 text-sm">
+          <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">Agency Partners</h1>
+          <p className="text-xs sm:text-sm text-gray-500">
             OTAs and travel agencies that integrate with our booking API.
           </p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={load} className="btn-outline flex items-center gap-2 text-sm">
-            <RefreshCw size={14} /> Refresh
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <button onClick={load} className="p-2.5 border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors">
+            <RefreshCw size={16} />
           </button>
-          <button onClick={() => setShowCreate(true)} className="btn-primary flex items-center gap-2 text-sm">
+          <button onClick={() => setShowCreate(true)} className="flex-1 sm:flex-none btn-primary flex items-center justify-center gap-2 text-sm py-2.5 sm:py-2">
             <Plus size={16} /> New Partner
           </button>
         </div>
