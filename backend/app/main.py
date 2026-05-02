@@ -4,8 +4,31 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
-import os, logging, uuid
+import os, logging, uuid, enum, json
+from decimal import Decimal
 from dotenv import load_dotenv
+
+
+# ─── Custom JSON encoder that handles Enums and Decimals globally ─────
+class EnumSafeJSONResponse(JSONResponse):
+    """JSONResponse subclass that properly serializes Enum and Decimal types."""
+    def render(self, content) -> bytes:
+        return json.dumps(
+            content,
+            ensure_ascii=False,
+            allow_nan=False,
+            indent=None,
+            separators=(",", ":"),
+            default=self._default,
+        ).encode("utf-8")
+
+    @staticmethod
+    def _default(obj):
+        if isinstance(obj, enum.Enum):
+            return obj.value
+        if isinstance(obj, Decimal):
+            return float(obj)
+        raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 load_dotenv()
 
@@ -160,6 +183,7 @@ app = FastAPI(
     description="Lodge Management System with OTA / agency-partner API",
     version="2.0.0",
     lifespan=lifespan,
+    default_response_class=EnumSafeJSONResponse,
 )
 
 # ─── CORS ─────────────────────────────────────────────────────────────
