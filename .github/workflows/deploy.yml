@@ -95,21 +95,12 @@ jobs:
             docker compose -f docker-compose.prod.yml --env-file .env.production build --pull
             docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 
-            # Wait for DB to be healthy before running migration
-            echo 'Waiting for DB to be ready...'
-            for i in \$(seq 1 12); do
-              if docker compose -f docker-compose.prod.yml exec -T db pg_isready -U \${POSTGRES_USER:-lms} -d \${POSTGRES_DB:-udumulas_lms} 2>/dev/null; then
-                echo "DB ready after \$((i*2))s"
-                break
-              fi
-              sleep 2
-            done
-
-            # Run idempotent migrations (safe to repeat on every deploy)
+            # Wait for DB then run idempotent migrations
+            echo 'Waiting 15s for DB to be ready...'
+            sleep 15
             echo '--- Running DB migrations ---'
             docker compose -f docker-compose.prod.yml exec -T db \
-              psql -U \${POSTGRES_USER:-lms} -d \${POSTGRES_DB:-udumulas_lms} -f /migrate.sql \
-              2>&1 || echo 'Migration warning (non-fatal)'
+              psql -U lms -d udumulas_lms -f /migrate.sql || echo 'Migration note: non-fatal'
 
             echo '--- Container status ---'
             docker compose -f docker-compose.prod.yml ps
