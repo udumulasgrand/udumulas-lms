@@ -1,4 +1,4 @@
-FROM node:18-alpine as build
+FROM node:18-alpine AS build
 
 WORKDIR /app
 
@@ -6,11 +6,11 @@ WORKDIR /app
 ARG VITE_API_URL=/api
 ENV VITE_API_URL=$VITE_API_URL
 
-# Copy package files
+# Copy package files first for better layer caching
 COPY package*.json ./
 
-# Install ALL deps (we need devDeps for Vite to build)
-RUN npm ci
+# Use clean install for reproducible builds; falls back to install if no lockfile
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
 # Copy source code
 COPY . .
@@ -18,17 +18,16 @@ COPY . .
 # Build the application
 RUN npm run build
 
-# Production stage
+
+# ── Production stage ─────────────────────────────────────────────────
 FROM nginx:alpine
 
-# Copy built assets from build stage
+# Copy built assets
 COPY --from=build /app/dist /usr/share/nginx/html
 
 # Copy nginx configuration
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# Expose port
 EXPOSE 80
 
-# Start nginx
-CMD ["nginx", "-g", "daemon off;"]
+# Default nginx CMD already runs as `nginx -g "daemon off;"`

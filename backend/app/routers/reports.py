@@ -119,11 +119,11 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
 
     total_rooms = db.query(Room).filter(Room.is_active == True).count()
     available_rooms = db.query(Room).filter(
-        Room.status == RoomStatus.available.value, Room.is_active == True
+        Room.status == RoomStatus.available, Room.is_active == True
     ).count()
-    occupied_rooms = db.query(Checkin).filter(Checkin.status == CheckinStatus.active.value).count()
+    occupied_rooms = db.query(Checkin).filter(Checkin.status == CheckinStatus.active).count()
     due_checkout = db.query(Checkin).filter(
-        Checkin.status == CheckinStatus.active.value,
+        Checkin.status == CheckinStatus.active,
         Checkin.expected_checkout == today
     ).count()
     total_customers = db.query(Customer).filter(Customer.is_active == True).count()
@@ -131,7 +131,7 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
         func.date(Invoice.created_at) == today
     ).scalar() or 0
     overdue_count = db.query(Checkin).filter(
-        Checkin.status == CheckinStatus.active.value,
+        Checkin.status == CheckinStatus.active,
         Checkin.expected_checkout < today,
         Checkin.expected_checkout.isnot(None)
     ).count()
@@ -141,18 +141,22 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
         func.date(Checkin.checkin_datetime) == today
     ).order_by(Checkin.checkin_datetime.desc()).limit(5).all()
     recent_checkouts = db.query(Checkin).filter(
-        Checkin.status == CheckinStatus.checked_out.value,
+        Checkin.status == CheckinStatus.checked_out,
         func.date(Checkin.actual_checkout) == today
     ).order_by(Checkin.actual_checkout.desc()).limit(5).all()
 
     activity = []
     for ch in recent_checkins:
+        if not ch.customer or not ch.room:
+            continue
         activity.append({
             "type": "checkin", "icon": "🟢",
             "message": f"{ch.customer.first_name} {ch.customer.last_name} checked into Room {ch.room.room_number}",
-            "time": ch.checkin_datetime.isoformat()
+            "time": ch.checkin_datetime.isoformat() if ch.checkin_datetime else ""
         })
     for ch in recent_checkouts:
+        if not ch.customer or not ch.room or not ch.actual_checkout:
+            continue
         activity.append({
             "type": "checkout", "icon": "🔴",
             "message": f"{ch.customer.first_name} {ch.customer.last_name} checked out of Room {ch.room.room_number}",
@@ -165,8 +169,8 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
     room_breakdown = db.query(
         Room.room_type,
         func.count(Room.room_id).label("total"),
-        func.sum(case((Room.status == RoomStatus.available.value, 1), else_=0)).label("available"),
-        func.sum(case((Room.status == RoomStatus.occupied.value, 1), else_=0)).label("occupied")
+        func.sum(case((Room.status == RoomStatus.available, 1), else_=0)).label("available"),
+        func.sum(case((Room.status == RoomStatus.occupied, 1), else_=0)).label("occupied")
     ).filter(Room.is_active == True).group_by(Room.room_type).all()
 
     chart_data = [{"room_type": r.room_type.value if hasattr(r.room_type, "value") else r.room_type,
