@@ -119,11 +119,11 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
 
     total_rooms = db.query(Room).filter(Room.is_active == True).count()
     available_rooms = db.query(Room).filter(
-        Room.status == RoomStatus.available, Room.is_active == True
+        Room.status == RoomStatus.available.value, Room.is_active == True
     ).count()
-    occupied_rooms = db.query(Checkin).filter(Checkin.status == CheckinStatus.active).count()
+    occupied_rooms = db.query(Checkin).filter(Checkin.status == CheckinStatus.active.value).count()
     due_checkout = db.query(Checkin).filter(
-        Checkin.status == CheckinStatus.active,
+        Checkin.status == CheckinStatus.active.value,
         Checkin.expected_checkout == today
     ).count()
     total_customers = db.query(Customer).filter(Customer.is_active == True).count()
@@ -131,7 +131,7 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
         func.date(Invoice.created_at) == today
     ).scalar() or 0
     overdue_count = db.query(Checkin).filter(
-        Checkin.status == CheckinStatus.active,
+        Checkin.status == CheckinStatus.active.value,
         Checkin.expected_checkout < today,
         Checkin.expected_checkout.isnot(None)
     ).count()
@@ -141,7 +141,7 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
         func.date(Checkin.checkin_datetime) == today
     ).order_by(Checkin.checkin_datetime.desc()).limit(5).all()
     recent_checkouts = db.query(Checkin).filter(
-        Checkin.status == CheckinStatus.checked_out,
+        Checkin.status == CheckinStatus.checked_out.value,
         func.date(Checkin.actual_checkout) == today
     ).order_by(Checkin.actual_checkout.desc()).limit(5).all()
 

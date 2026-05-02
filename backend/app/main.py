@@ -231,9 +231,12 @@ def health(db: Session = Depends(get_db)):
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Unhandled error: {exc}", exc_info=True)
+    logger.error(f"Global error: {exc}", exc_info=True)
     return JSONResponse(
         status_code=500,
-        content={"detail": "A system error occurred. Please try again.",
-                 "request_id": getattr(request.state, "request_id", None)},
+        content={
+            "detail": str(exc),
+            "type": type(exc).__name__,
+            "path": request.url.path
+        }
     )

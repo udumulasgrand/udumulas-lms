@@ -104,8 +104,7 @@ jobs:
                 docker compose -f docker-compose.prod.yml logs --tail=100; \
                 echo '--- Last 100 lines of Backend App Logs ---'; \
                 docker compose -f docker-compose.prod.yml exec -T backend tail -n 100 logs/app.log || echo 'Could not read app.log'; \
-                exit 1; \
-              fi"
+                if ! curl -fsS http://localhost/api/health; then exit 1; fi"
           
           echo "Checking service status externally..."
           for i in 1 2 3 4 5; do
