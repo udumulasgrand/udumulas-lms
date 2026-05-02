@@ -305,10 +305,11 @@ def create_booking(body: CreateBookingRequest, request: Request,
 
     # Daily limit?
     if agency.daily_booking_limit and agency.daily_booking_limit > 0:
+        from sqlalchemy import cast, Date as SqlDate
         today = datetime.utcnow().date()
         today_count = (db.query(Booking)
                        .filter(Booking.agency_id == agency.agency_id,
-                               func.date(Booking.created_at) == today)
+                               cast(Booking.created_at, SqlDate) == today)
                        .count())
         if today_count >= agency.daily_booking_limit:
             log_agency_response(request, db, 429, "Daily limit reached")

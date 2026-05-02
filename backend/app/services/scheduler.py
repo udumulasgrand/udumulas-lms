@@ -111,7 +111,8 @@ def send_daily_summary():
     try:
         from ..models import Checkin, CheckinStatus, Invoice, Customer
         from .alert_service import get_setting, is_email_enabled, send_email
-        from sqlalchemy import func
+        from sqlalchemy import func, cast
+        from sqlalchemy import Date as SqlDate
 
         today = date.today()
         yesterday = today - timedelta(days=1)
@@ -123,14 +124,14 @@ def send_daily_summary():
             return
 
         checkins_today = db.query(Checkin).filter(
-            func.date(Checkin.checkin_datetime) == today
+            cast(Checkin.checkin_datetime, SqlDate) == today
         ).count()
         checkouts_today = db.query(Checkin).filter(
-            func.date(Checkin.actual_checkout) == today
+            cast(Checkin.actual_checkout, SqlDate) == today
         ).count()
         active = db.query(Checkin).filter(Checkin.status == CheckinStatus.active).count()
         revenue = db.query(func.sum(Invoice.total_amount)).filter(
-            func.date(Invoice.created_at) == yesterday
+            cast(Invoice.created_at, SqlDate) == yesterday
         ).scalar() or 0
 
         subject = f"Daily Summary - {hotel_name} | {today.strftime('%d %b %Y')}"

@@ -23,7 +23,7 @@ from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional, Awaitable
 
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_, func, desc
+from sqlalchemy import or_, and_, func, desc, cast, Date as SqlDate
 
 from ...models import (
     User, Customer, Room, Checkin, Booking, Invoice, Setting, Alert,
@@ -210,7 +210,7 @@ async def get_dashboard_stats(ctx: ToolContext):
 
     today = date.today()
     todays_checkins = (db.query(Checkin)
-                       .filter(func.date(Checkin.checkin_datetime) == today).count())
+                       .filter(cast(Checkin.checkin_datetime, SqlDate) == today).count())
     overdue = (db.query(Checkin)
                .filter(Checkin.status == CheckinStatus.active,
                        Checkin.expected_checkout < today).count())
@@ -222,7 +222,7 @@ async def get_dashboard_stats(ctx: ToolContext):
                 .count())
 
     revenue_today = db.query(func.coalesce(func.sum(Invoice.total_amount), 0))\
-        .filter(func.date(Invoice.checkout_datetime) == today).scalar() or 0
+        .filter(cast(Invoice.checkout_datetime, SqlDate) == today).scalar() or 0
     revenue_mtd = db.query(func.coalesce(func.sum(Invoice.total_amount), 0))\
         .filter(func.extract('month', Invoice.checkout_datetime) == today.month,
                 func.extract('year',  Invoice.checkout_datetime) == today.year).scalar() or 0
@@ -461,13 +461,13 @@ async def get_revenue_report(ctx: ToolContext, from_date=None, to_date=None):
     fd = from_date or (today - timedelta(days=30)).isoformat()
     td = to_date or today.isoformat()
     rows = (ctx.db.query(
-                func.date(Invoice.checkout_datetime).label("d"),
+                cast(Invoice.checkout_datetime, SqlDate).label("d"),
                 func.sum(Invoice.total_amount).label("rev"),
                 func.count(Invoice.invoice_id).label("count"))
-            .filter(func.date(Invoice.checkout_datetime) >= fd,
-                    func.date(Invoice.checkout_datetime) <= td)
-            .group_by(func.date(Invoice.checkout_datetime))
-            .order_by(func.date(Invoice.checkout_datetime))
+            .filter(cast(Invoice.checkout_datetime, SqlDate) >= fd,
+                    cast(Invoice.checkout_datetime, SqlDate) <= td)
+            .group_by(cast(Invoice.checkout_datetime, SqlDate))
+            .order_by(cast(Invoice.checkout_datetime, SqlDate))
             .all())
     total_rev = sum(float(r.rev or 0) for r in rows)
     total_inv = sum(int(r.count or 0) for r in rows)
