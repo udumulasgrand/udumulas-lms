@@ -20,6 +20,8 @@ services:
       - lms_pgdata:/var/lib/postgresql/data
       # init.sql runs once when the data dir is empty; safe to re-deploy
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      # Migration script — run via psql on every deploy
+      - ./migrate.sql:/migrate.sql:ro
     expose:
       - "5432"
     ports:
