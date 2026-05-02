@@ -65,7 +65,8 @@ def get_summary_report(from_date: Optional[str] = None, to_date: Optional[str] =
                 .group_by(Room.room_type)
                 .order_by(func.sum(Checkin.total_amount).desc())
                 .first())
-    best_room_type = (best_row[0].replace("_", " ").upper() if best_row and best_row[0] else "—")
+    rt_val = best_row[0].value if best_row and hasattr(best_row[0], "value") else (best_row[0] if best_row else None)
+    best_room_type = (rt_val.replace("_", " ").upper() if rt_val else "—")
 
     return {
         "total_revenue": float(total_revenue),
@@ -101,7 +102,7 @@ def get_room_type_stats(from_date: Optional[str] = None, to_date: Optional[str] 
     
     return [
         {
-            "room_type": s.room_type.replace("_", " ").upper(),
+            "room_type": (s.room_type.value if hasattr(s.room_type, "value") else s.room_type).replace("_", " ").upper(),
             "stays": s.stays,
             "nights": int(s.nights or 0),
             "revenue": float(s.revenue or 0),
