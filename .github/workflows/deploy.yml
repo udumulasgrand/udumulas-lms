@@ -95,16 +95,17 @@ jobs:
               docker compose -f docker-compose.prod.yml ps && \
               echo '--- Database List ---' && \
               docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db psql -U ${POSTGRES_USER:-lms} -d postgres -c \"\\l\" && \
+              echo '--- Last 100 lines of Docker Logs ---' && \
+              docker compose -f docker-compose.prod.yml logs --tail=100 && \
+              echo '--- Last 100 lines of Backend App Logs ---' && \
+              docker compose -f docker-compose.prod.yml exec -T backend tail -n 100 logs/app.log || echo 'Could not read app.log' && \
               echo '--- API Health Check ---' && \
               if curl -fsS http://localhost/api/health; then \
                 echo '✓ API Health check passed'; \
               else \
-                echo '✗ API Health check failed! (500 or unreachable)'; \
-                echo '--- Last 100 lines of Docker Logs ---'; \
-                docker compose -f docker-compose.prod.yml logs --tail=100; \
-                echo '--- Last 100 lines of Backend App Logs ---'; \
-                docker compose -f docker-compose.prod.yml exec -T backend tail -n 100 logs/app.log || echo 'Could not read app.log'; \
-                if ! curl -fsS http://localhost/api/health; then exit 1; fi"
+                echo '✗ API Health check failed!'; \
+                exit 1; \
+              fi"
           
           echo "Checking service status externally..."
           for i in 1 2 3 4 5; do
