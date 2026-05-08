@@ -73,14 +73,10 @@ def list_rooms(
     query = db.query(Room).filter(Room.is_active == True)
 
     if type:
-        if type == "ac":
-            query = query.filter(Room.has_ac == True)
-        elif type == "non_ac":
-            query = query.filter(Room.has_ac == False)
-        elif type == "deluxe":
+        if type == "deluxe":
             query = query.filter(Room.room_type == "deluxe_ac")
-        elif type == "house":
-            query = query.filter(Room.room_type == "house")
+        else:
+            query = query.filter(Room.room_type == type)
 
     if status and status != "all":
         if status == "checkout_due":

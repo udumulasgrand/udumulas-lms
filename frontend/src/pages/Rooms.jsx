@@ -52,7 +52,7 @@ export default function Rooms() {
     if (urlFilter) setFilter(urlFilter)
     const urlType = params.get('type')
     if (urlType) setTypeFilter(urlType)
-  }, [])
+  }, [location.search])
 
   useEffect(() => { fetchRooms() }, [fetchRooms])
 
