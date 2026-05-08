@@ -32,9 +32,14 @@ def room_to_dict(r: Room, include_active_checkin: bool = True):
     # against datetime.now() — a 10:30 AM checkout should only flip to
     # "checkout_due" once 10:30 has actually passed.
     effective_status = r.status
-    if ac and r.status == RoomStatus.occupied:
-        if ac.expected_checkout and ac.expected_checkout <= datetime.now():
-            effective_status = "checkout_due"
+    if ac and r.status == "occupied":
+        exp_checkout = ac.expected_checkout
+        if exp_checkout:
+            # If Postgres returns a timezone-aware datetime, make it naive for comparison
+            if exp_checkout.tzinfo is not None:
+                exp_checkout = exp_checkout.replace(tzinfo=None)
+            if exp_checkout <= datetime.now():
+                effective_status = "checkout_due"
 
     return {
         "room_id": r.room_id,
