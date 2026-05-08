@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react'
-import { reportsAPI } from '../services/api'
+import { api, reportsAPI } from '../services/api'
 import { useSettings } from '../context/SettingsContext'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts'
-import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap, Ban, Wrench } from 'lucide-react'
+import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap, Ban, Wrench, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
 
@@ -11,13 +11,30 @@ const COLORS = ['#2E7D32', '#C62828', '#1565C0', '#E65100']
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [filterCategory, setFilterCategory] = useState('all')
+  const [shiftNotes, setShiftNotes] = useState(() => localStorage.getItem('shiftNotes') || '')
+  const [searchTerm, setSearchTerm] = useState('')
+  const [dueCheckouts, setDueCheckouts] = useState([])
   const { settings } = useSettings()
   const navigate = useNavigate()
+
+  const handleSaveNotes = () => {
+    localStorage.setItem('shiftNotes', shiftNotes)
+    toast.success('Notes saved!')
+  }
 
   const fetchDashboard = async () => {
     try {
       const res = await reportsAPI.dashboard()
       setData(res.data)
+
+      // Fetch today's checkouts
+      const checkinsRes = await api.get('/checkins?status=active&page_size=100')
+      const todayStr = new Date().toISOString().split('T')[0]
+      const due = (checkinsRes.data || []).filter(c => 
+        c.expected_checkout && c.expected_checkout.startsWith(todayStr)
+      )
+      setDueCheckouts(due)
     } catch {
       toast.error('Failed to load dashboard')
     } finally {
@@ -78,129 +95,242 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header — single greeting line, no duplicate "New Check-in" button
-          (the icon below in Quick Actions does the same thing). */}
-      <div>
-        <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">{settings.hotel_name}</h1>
-        <p className="text-gray-500 text-sm mt-0.5">Operations Dashboard</p>
+    <div className="space-y-8 max-w-6xl mx-auto p-6 bg-slate-50 min-h-screen">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+        <div>
+          <h1 className="text-4xl font-bold text-slate-900 font-display tracking-tight">{settings.hotel_name}</h1>
+          <p className="text-slate-500 text-sm mt-1 font-medium uppercase tracking-wider">Lodge Management System</p>
+        </div>
+        <div className="text-right">
+          <p className="text-lg font-semibold text-slate-700">
+            {new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+          </p>
+          <p className="text-sm text-slate-500 mt-1">Operational Dashboard</p>
+        </div>
       </div>
 
-      {/* R4: Quick Actions moved to TOP — these are the things reception does
-          most often, so they get the prime real estate. */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        {[
-          { label: 'New Check-in', icon: '✅', to: '/checkins' },
-          { label: 'Search Customer', icon: '🔍', to: '/customers' },
-          { label: 'Room Availability', icon: '🏨', to: '/rooms?filter=available' },
-          { label: 'Outstanding Dues', icon: '⚠️', to: '/checkins?status=overdue' },
-        ].map((a, i) => (
-          <button key={i} onClick={() => navigate(a.to)}
-            className="card hover:shadow-md cursor-pointer transition-all text-center py-5 border-2 border-transparent hover:border-gold/30">
-            <div className="text-3xl mb-1.5">{a.icon}</div>
-            <p className="text-sm font-medium text-navy">{a.label}</p>
+      {/* Quick Search */}
+      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <div className="relative max-w-2xl mx-auto">
+          <Search size={20} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Quick search guest by name or phone..."
+            className="w-full pl-12 pr-32 py-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-base shadow-sm transition-all placeholder-slate-400"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                navigate(`/customers?search=${searchTerm}`)
+              }
+            }}
+          />
+          <button 
+            onClick={() => navigate(`/customers?search=${searchTerm}`)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 bg-slate-900 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm"
+          >
+            Search
           </button>
-        ))}
+        </div>
+      </div>
+
+      {/* ACTION BUTTONS */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <button 
+          onClick={() => navigate('/checkins')}
+          className="p-8 bg-white border border-slate-100 rounded-2xl hover:border-amber-500/50 transition-all flex items-center justify-between group shadow-sm hover:shadow-md"
+        >
+          <div className="flex items-center gap-5">
+            <div className="w-14 h-14 bg-slate-900 text-white rounded-xl flex items-center justify-center group-hover:bg-amber-600 transition-colors shadow-sm">
+              <DoorOpen size={24} />
+            </div>
+            <div className="text-left">
+              <p className="text-xl font-bold text-slate-900">New Check-in</p>
+              <p className="text-sm text-slate-500 mt-1">Register a new guest arrival</p>
+            </div>
+          </div>
+          <span className="text-2xl text-slate-400 group-hover:text-amber-600 transition-colors group-hover:translate-x-1 transform transition-transform">➔</span>
+        </button>
+        
+        <button 
+          onClick={() => navigate('/rooms?filter=available')}
+          className="p-8 bg-white border border-slate-100 rounded-2xl hover:border-amber-500/50 transition-all flex items-center justify-between group shadow-sm hover:shadow-md"
+        >
+          <div className="flex items-center gap-5">
+            <div className="w-14 h-14 bg-white border-2 border-slate-900 text-slate-900 rounded-xl flex items-center justify-center group-hover:border-amber-600 group-hover:text-amber-600 transition-colors shadow-sm">
+              <BedDouble size={24} />
+            </div>
+            <div className="text-left">
+              <p className="text-xl font-bold text-slate-900">Room Availability</p>
+              <p className="text-sm text-slate-500 mt-1">Check vacant rooms & suites</p>
+            </div>
+          </div>
+          <span className="text-2xl text-slate-400 group-hover:text-amber-600 transition-colors group-hover:translate-x-1 transform transition-transform">➔</span>
+        </button>
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-        {kpiCards.map((k, i) => (
-          <div key={i}
-            className={`kpi-card ${k.onClick ? 'cursor-pointer hover:ring-2 hover:ring-navy/20' : ''} ${k.alert ? 'ring-2 ring-red-300' : ''}`}
-            onClick={k.onClick}>
-            <div className="flex items-center justify-between mb-3">
-              <div className={`w-10 h-10 rounded-lg ${k.bg} flex items-center justify-center`}>
-                <k.icon size={20} className={k.color} />
-              </div>
-              {k.alert && <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/rooms?filter=available')}>
+          <div className="absolute top-0 left-0 w-1 h-full bg-slate-900 group-hover:bg-amber-500 transition-colors"></div>
+          <div className="flex justify-between items-center mb-4">
+            <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Available Rooms</span>
+            <DoorOpen size={20} className="text-slate-400" />
+          </div>
+          <p className="text-4xl font-bold text-slate-900 font-display">{kpis.available_rooms ?? 0}</p>
+        </div>
+
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/rooms?filter=occupied')}>
+          <div className="absolute top-0 left-0 w-1 h-full bg-slate-900 group-hover:bg-amber-500 transition-colors"></div>
+          <div className="flex justify-between items-center mb-4">
+            <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Occupied Rooms</span>
+            <Users size={20} className="text-slate-400" />
+          </div>
+          <p className="text-4xl font-bold text-slate-900 font-display">{kpis.occupied_rooms ?? 0}</p>
+        </div>
+
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/checkins?status=overdue')}>
+          <div className="absolute top-0 left-0 w-1 h-full bg-slate-900 group-hover:bg-amber-500 transition-colors"></div>
+          <div className="flex justify-between items-center mb-4">
+            <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Overdue Guests</span>
+            <AlertCircle size={20} className="text-slate-400" />
+          </div>
+          <p className="text-4xl font-bold text-slate-900 font-display">{kpis.overdue_count ?? 0}</p>
+        </div>
+
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between relative overflow-hidden">
+          <div className="absolute top-0 left-0 w-1 h-full bg-amber-500"></div>
+          <div className="flex justify-between items-center mb-4">
+            <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Today's Revenue</span>
+            <DollarSign size={20} className="text-slate-400" />
+          </div>
+          <p className="text-3xl font-bold text-slate-900 font-display">₹{(kpis.today_revenue || 0).toLocaleString('en-IN')}</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Room Breakdown with Progress Bars */}
+        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+          <div className="flex justify-between items-center mb-6">
+            <h3 className="font-bold text-slate-900 text-xl font-display">Room Breakdown</h3>
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">By Category</span>
+          </div>
+          <div className="space-y-6">
+            {[...(data?.room_breakdown || [])]
+              .sort((a, b) => b.available - a.available)
+              .map((cat, i) => {
+                const total = cat.total || 1;
+                const vacantPercent = (cat.available / total) * 100;
+                return (
+                  <div key={i} className="cursor-pointer group" onClick={() => navigate(`/rooms?type=${cat.room_type}`)}>
+                    <div className="flex justify-between items-center mb-2">
+                      <div>
+                        <p className="font-semibold text-slate-900 group-hover:text-amber-600 transition-colors">{roomTypeLabels[cat.room_type] || cat.room_type}</p>
+                        <p className="text-xs text-slate-500">Total: {cat.total}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-slate-900">{cat.available} Vacant</p>
+                        <p className="text-xs text-slate-500">{cat.occupied} Occupied</p>
+                      </div>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div 
+                        className="h-full bg-slate-900 group-hover:bg-amber-500 transition-all duration-500" 
+                        style={{ width: `${vacantPercent}%` }}
+                      ></div>
+                    </div>
+                  </div>
+                )
+              })}
+          </div>
+        </div>
+
+        {/* Today's Check-outs */}
+        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+          <div className="flex justify-between items-center mb-6">
+            <h3 className="font-bold text-slate-900 text-xl font-display">Today's Departures</h3>
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{dueCheckouts.length} Scheduled</span>
+          </div>
+          {dueCheckouts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-center">
+              <p className="text-slate-400 text-sm font-medium">No departures scheduled for today.</p>
             </div>
-            <p className="text-2xl font-display font-bold text-navy">{k.value ?? '—'}</p>
-            <p className="text-xs text-gray-500 mt-1">{k.label}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Charts row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-        {/* Room breakdown */}
-        <div className="card">
-          <h3 className="font-display font-semibold text-navy mb-4">Room Availability</h3>
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={(data?.room_breakdown || []).map(r => ({
-              name: roomTypeLabels[r.room_type] || r.room_type,
-              Available: r.available, Occupied: r.occupied,
-              Blocked: r.blocked, Maintenance: r.maintenance
-            }))}>
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Bar dataKey="Available" fill="#2E7D32" radius={[4,4,0,0]} />
-              <Bar dataKey="Occupied" fill="#C62828" radius={[4,4,0,0]} />
-              <Bar dataKey="Blocked" fill="#757575" radius={[4,4,0,0]} />
-              <Bar dataKey="Maintenance" fill="#FF8F00" radius={[4,4,0,0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        {/* Occupancy pie */}
-        <div className="card">
-          <h3 className="font-display font-semibold text-navy mb-4">Occupancy Split</h3>
-          {kpis.total_rooms > 0 ? (
-            <ResponsiveContainer width="100%" height={200}>
-              <PieChart>
-                <Pie data={[
-                  { name: 'Available', value: kpis.available_rooms },
-                  { name: 'Occupied', value: kpis.occupied_rooms },
-                  { name: 'Blocked', value: kpis.blocked_rooms },
-                  { name: 'Maintenance', value: kpis.maintenance_rooms }
-                ].filter(d => d.value > 0)}
-                  cx="50%" cy="50%" outerRadius={80} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
-                  {COLORS.map((color, i) => <Cell key={i} fill={color} />)}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          ) : <p className="text-gray-400 text-center mt-16 text-sm">No data</p>}
-        </div>
-
-        {/* Daily check-ins trend */}
-        <div className="card">
-          <h3 className="font-display font-semibold text-navy mb-4">30-Day Check-in Trend</h3>
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={data?.daily_checkins || []}>
-              <XAxis dataKey="day" tick={{ fontSize: 10 }} interval={6} />
-              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-              <Tooltip />
-              <Line type="monotone" dataKey="count" stroke="#C9A84C" strokeWidth={2} dot={false} />
-            </LineChart>
-          </ResponsiveContainer>
+          ) : (
+            <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+              {dueCheckouts.map((ch, i) => (
+                <div key={i} className="flex justify-between items-center p-4 border border-slate-100 rounded-xl hover:border-slate-200 transition-colors">
+                  <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 bg-slate-100 text-slate-900 rounded-lg flex items-center justify-center font-bold text-lg border border-slate-200">
+                      {ch.room_number}
+                    </div>
+                    <div>
+                      <p className="font-bold text-slate-900">{ch.customer?.first_name} {ch.customer?.last_name}</p>
+                      <p className="text-xs text-slate-500 font-medium">{ch.customer?.phone}</p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-semibold text-amber-600 bg-amber-50 px-3 py-1 rounded-full">
+                      {new Date(ch.expected_checkout).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                    <button 
+                      onClick={() => navigate(`/rooms?room=${ch.room_id}`)}
+                      className="text-xs text-slate-500 hover:text-slate-900 font-medium mt-1 underline"
+                    >
+                      View Suite
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Activity feed */}
-      <div className="card">
-        <h3 className="font-display font-semibold text-navy mb-4">Today's Activity</h3>
-        {(data?.activity || []).length === 0 ? (
-          <p className="text-gray-400 text-sm text-center py-8">No activity today yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {(data?.activity || []).map((item, i) => (
-              <div key={i} className={`flex items-center gap-3 p-3 rounded-lg text-sm ${
-                item.type === 'checkin' ? 'bg-green-50' : 'bg-red-50'
-              }`}>
-                <span className="text-lg">{item.icon}</span>
-                <span className="flex-1 text-gray-700">{item.message}</span>
-                <span className="text-xs text-gray-400 flex-shrink-0">
-                  {/* R4: relative time first ("2h ago"), absolute time as tooltip */}
-                  <span title={new Date(item.time).toLocaleString('en-IN')}>
-                    {relativeTime(item.time)}
-                  </span>
-                </span>
-              </div>
-            ))}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Shift Notes */}
+        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+          <div className="flex justify-between items-center mb-6">
+            <h3 className="font-bold text-slate-900 text-xl font-display">Concierge Notes</h3>
+            <button 
+              onClick={handleSaveNotes}
+              className="px-5 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg hover:bg-slate-800 transition-colors uppercase tracking-wider"
+            >
+              Save Notes
+            </button>
           </div>
-        )}
+          <textarea
+            value={shiftNotes}
+            onChange={(e) => setShiftNotes(e.target.value)}
+            placeholder="Type notes for the next shift... (e.g., Suite 102 requires VIP setup)"
+            className="w-full h-40 p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-sm placeholder-slate-400"
+          />
+        </div>
+
+        {/* Recent Activity */}
+        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+          <div className="flex justify-between items-center mb-6">
+            <h3 className="font-bold text-slate-900 text-xl font-display">Audit Log</h3>
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Recent Activity</span>
+          </div>
+          {(data?.activity || []).length === 0 ? (
+            <p className="text-slate-400 text-sm text-center py-10 font-medium">No recent logs.</p>
+          ) : (
+            <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+              {(data?.activity || []).map((item, i) => (
+                <div key={i} className="flex items-start gap-4 p-4 border border-slate-50 rounded-xl hover:bg-slate-50 transition-colors">
+                  <span className="text-xl flex-shrink-0 bg-white w-8 h-8 rounded-full flex items-center justify-center shadow-sm border border-slate-100">{item.icon}</span>
+                  <div className="flex-1">
+                    <p className="text-sm text-slate-700 font-medium">{item.message}</p>
+                    <p className="text-xs text-slate-400 mt-1 font-medium">
+                      {relativeTime(item.time)}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

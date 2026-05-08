@@ -13,7 +13,10 @@ export default function Customers() {
 
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('search') || "";
+  });
   const [filter, setFilter] = useState("all"); // all, staying, vip, blacklisted
   const [selected, setSelected] = useState(null);
   const [history, setHistory] = useState([]);

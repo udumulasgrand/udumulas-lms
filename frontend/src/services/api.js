@@ -108,6 +108,7 @@ export const roomsAPI = {
   get:          id     => axiosInst.get(`/rooms/${id}`),
   available:    type   => axiosInst.get("/rooms/available", { params: { type } }),
   updateStatus: (id,d) => axiosInst.put(`/rooms/${id}/status`, d),
+  create:       d      => axiosInst.post("/rooms", d),
 };
 
 export const checkinsAPI = {

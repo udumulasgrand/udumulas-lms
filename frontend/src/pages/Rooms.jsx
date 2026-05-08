@@ -5,6 +5,7 @@ import { BedDouble, Wifi, Thermometer, Tv, RefreshCw, Filter } from 'lucide-reac
 import CheckinModal from '../components/checkins/CheckinModal'
 import RoomDetailModal from '../components/rooms/RoomDetailModal'
 import { useLocation } from 'react-router-dom'
+import AddRoomModal from '../components/rooms/AddRoomModal'
 
 const STATUS_CONFIG = {
   available: { label: 'Available', color: 'room-available', dot: 'bg-green-500', badge: 'badge-available' },
@@ -26,6 +27,7 @@ export default function Rooms() {
   const [floorFilter, setFloorFilter] = useState('all')
   const [checkinModal, setCheckinModal] = useState(null)  // room to checkin
   const [detailModal, setDetailModal] = useState(null)    // occupied room
+  const [showAddModal, setShowAddModal] = useState(false)
   const location = useLocation()
 
   const fetchRooms = useCallback(async () => {
@@ -48,6 +50,8 @@ export default function Rooms() {
     const params = new URLSearchParams(location.search)
     const urlFilter = params.get('filter')
     if (urlFilter) setFilter(urlFilter)
+    const urlType = params.get('type')
+    if (urlType) setTypeFilter(urlType)
   }, [])
 
   useEffect(() => { fetchRooms() }, [fetchRooms])
@@ -73,9 +77,14 @@ export default function Rooms() {
             {rooms.length} rooms · {statCounts.available || 0} available · {statCounts.occupied || 0} occupied
           </p>
         </div>
-        <button onClick={fetchRooms} className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-600 hover:bg-gray-50 transition-colors w-full sm:w-auto">
-          <RefreshCw size={14} /> Refresh
-        </button>
+        <div className="flex gap-2 w-full sm:w-auto">
+          <button onClick={() => setShowAddModal(true)} className="flex items-center justify-center gap-2 px-4 py-2 bg-gold text-white rounded-xl text-sm hover:bg-opacity-90 transition-colors flex-1 sm:flex-none">
+            + Add Room
+          </button>
+          <button onClick={fetchRooms} className="flex items-center justify-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-600 hover:bg-gray-50 transition-colors flex-1 sm:flex-none">
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
       </div>
 
       {/* Legend */}
@@ -106,7 +115,7 @@ export default function Rooms() {
           </div>
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 border-t border-gray-50 pt-3">
              <div className="flex gap-2">
-              {['all', 'deluxe', 'ac', 'non_ac', 'house'].map(t => (
+              {['all', 'deluxe_ac', 'ac', 'non_ac', 'house'].map(t => (
                 <button key={t} onClick={() => setTypeFilter(t)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
                     typeFilter === t ? 'bg-gold text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
@@ -176,6 +185,14 @@ export default function Rooms() {
             )
           })}
         </div>
+      )}
+
+      {/* Add Room Modal */}
+      {showAddModal && (
+        <AddRoomModal
+          onClose={() => setShowAddModal(false)}
+          onSuccess={() => { setShowAddModal(false); fetchRooms() }}
+        />
       )}
 
       {/* Checkin Modal */}
