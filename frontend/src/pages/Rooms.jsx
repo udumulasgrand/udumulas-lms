@@ -31,30 +31,36 @@ export default function Rooms() {
   const location = useLocation()
 
   const fetchRooms = useCallback(async () => {
+    setLoading(true)
     try {
       const params = {}
-      if (filter !== 'all') params.status = filter
-      if (typeFilter !== 'all') params.type = typeFilter
+      const urlParams = new URLSearchParams(location.search)
+      const urlFilter = urlParams.get('filter')
+      const urlType = urlParams.get('type')
+      
+      const activeFilter = urlFilter || filter
+      const activeType = urlType || typeFilter
+      
+      if (activeFilter !== 'all') params.status = activeFilter
+      if (activeType !== 'all') params.type = activeType
       if (floorFilter !== 'all') params.floor = floorFilter
+      
       const res = await roomsAPI.list(params)
       setRooms(res.data)
+      
+      // Update state to match URL
+      if (urlFilter) setFilter(urlFilter)
+      if (urlType) setTypeFilter(urlType)
     } catch {
       toast.error('Failed to load rooms')
     } finally {
       setLoading(false)
     }
-  }, [filter, typeFilter, floorFilter])
+  }, [filter, typeFilter, floorFilter, location.search])
 
   useEffect(() => {
-    // Check URL params for initial filter
-    const params = new URLSearchParams(location.search)
-    const urlFilter = params.get('filter')
-    if (urlFilter) setFilter(urlFilter)
-    const urlType = params.get('type')
-    if (urlType) setTypeFilter(urlType)
-  }, [location.search])
-
-  useEffect(() => { fetchRooms() }, [fetchRooms])
+    fetchRooms()
+  }, [fetchRooms])
 
   const handleRoomClick = (room) => {
     setDetailModal(room)
