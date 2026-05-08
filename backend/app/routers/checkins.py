@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy.orm import Session
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime, date
-import os, shutil, re
+import os, shutil, re, json, uuid, math
 
 from ..database import get_db
 from ..models import (Checkin, CheckinStatus, Customer, Room, RoomStatus,
@@ -149,16 +149,89 @@ def list_checkins(
     }
 
 
+TARIFF_KEY_MAP = {
+    "deluxe_ac": "tariff_deluxe_ac",
+    "ac": "tariff_ac",
+    "non_ac": "tariff_non_ac",
+    "house": "tariff_house",
+}
+
+
+def resolve_default_tariff(db: Session, room: Room) -> float:
+    """Default rent for a room: setting (live) overrides room.base_tariff."""
+    key = TARIFF_KEY_MAP.get(room.room_type, "tariff_non_ac")
+    setting_val = get_setting(db, key, str(float(room.base_tariff)))
+    try:
+        return float(setting_val)
+    except (TypeError, ValueError):
+        return float(room.base_tariff)
+
+
+def parse_rooms_payload(rooms_json: Optional[str], legacy_room_id: Optional[int],
+                        legacy_deposit: Optional[float],
+                        legacy_tariff: Optional[float]) -> List[dict]:
+    """
+    Multi-room support (R3, Option A).
+
+    The frontend sends `rooms` as a JSON array:
+        [{"room_id": 12, "tariff_per_night": 1500, "deposit_amount": 500}, ...]
+    For backward compatibility we also accept the old single-room form fields
+    (room_id + deposit_amount [+ tariff_per_night]).
+    """
+    if rooms_json:
+        try:
+            data = json.loads(rooms_json)
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="`rooms` must be valid JSON")
+        if not isinstance(data, list) or not data:
+            raise HTTPException(status_code=400, detail="`rooms` must be a non-empty array")
+        cleaned = []
+        seen = set()
+        for i, item in enumerate(data):
+            if not isinstance(item, dict) or "room_id" not in item:
+                raise HTTPException(status_code=400, detail=f"rooms[{i}] missing room_id")
+            rid = int(item["room_id"])
+            if rid in seen:
+                raise HTTPException(status_code=400, detail=f"Room id {rid} listed twice")
+            seen.add(rid)
+            cleaned.append({
+                "room_id": rid,
+                "tariff_per_night": (
+                    float(item["tariff_per_night"])
+                    if item.get("tariff_per_night") not in (None, "", "null") else None
+                ),
+                "deposit_amount": (
+                    float(item["deposit_amount"])
+                    if item.get("deposit_amount") not in (None, "", "null") else None
+                ),
+            })
+        return cleaned
+    if legacy_room_id is None:
+        raise HTTPException(status_code=400, detail="Either `rooms` or `room_id` is required")
+    return [{
+        "room_id": legacy_room_id,
+        "tariff_per_night": legacy_tariff,
+        "deposit_amount": legacy_deposit,
+    }]
+
+
 @router.post("")
 async def create_checkin(
     first_name: str = Form(...),
     last_name: str = Form(...),
     phone: str = Form(...),
-    room_id: int = Form(...),
     members_count: int = Form(...),
-    deposit_amount: float = Form(...),
     id_type: str = Form(...),
     id_number: str = Form(...),
+    # ── multi-room ─────────────────────────────────────────────────────────
+    # New: send `rooms` as a JSON-encoded list. Each item may carry its own
+    # tariff_per_night and deposit_amount (per-room rent override, R1).
+    rooms: Optional[str] = Form(None),
+    # Legacy single-room fields — kept for backward compatibility.
+    room_id: Optional[int] = Form(None),
+    deposit_amount: Optional[float] = Form(None),
+    tariff_per_night: Optional[float] = Form(None),
+    # ── rest of the form ───────────────────────────────────────────────────
     checkin_datetime: Optional[str] = Form(None),
     expected_checkout: Optional[str] = Form(None),
     address: Optional[str] = Form(None),
@@ -166,36 +239,73 @@ async def create_checkin(
     nationality: str = Form("Indian"),
     gender: Optional[str] = Form(None),
     special_notes: Optional[str] = Form(None),
-    sms_alert_preference: str = Form("yes"),  # parameter-based alert
+    sms_alert_preference: str = Form("yes"),
     payment_mode: str = Form("cash"),
     id_proof: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user=Depends(get_current_user),
 ):
     # Validate phone
     if not re.match(r"^\d{10}$", phone):
         raise HTTPException(status_code=400, detail="Phone must be exactly 10 digits")
 
-    # Validate ID
+    # Validate ID number format
     if not validate_id_number(id_type, id_number):
         raise HTTPException(status_code=400, detail=f"Invalid {id_type.replace('_', ' ')} number format")
 
-    # Check room availability (BR-001: race condition guard)
-    room = db.query(Room).filter(Room.room_id == room_id).with_for_update().first()
-    if not room:
-        raise HTTPException(status_code=404, detail="Room not found")
-    if room.status != RoomStatus.available:
-        raise HTTPException(status_code=409, detail="Room is no longer available. Please select another room.")
+    rooms_payload = parse_rooms_payload(rooms, room_id, deposit_amount, tariff_per_night)
 
-    # Check/create customer
+    # ── Parse dates EARLY (before any file I/O) so invalid input fails fast
+    # and doesn't leave an orphaned ID image on disk. ─────────────────────
+    exp_checkout = parse_checkout_datetime(expected_checkout)
+    if expected_checkout and not exp_checkout:
+        raise HTTPException(
+            status_code=400,
+            detail="expected_checkout must be ISO format ('YYYY-MM-DDTHH:MM' or 'YYYY-MM-DD').",
+        )
+    chk_datetime = parse_checkout_datetime(checkin_datetime) if checkin_datetime else datetime.now()
+    if chk_datetime is None:
+        raise HTTPException(status_code=400, detail="checkin_datetime is invalid.")
+    if exp_checkout and exp_checkout <= chk_datetime:
+        raise HTTPException(
+            status_code=400,
+            detail="Expected checkout must be after the check-in time.",
+        )
+
+    # ── Validate ID file shape early too (extension + size). Same reason. ──
+    if id_proof and id_proof.filename:
+        _ext = os.path.splitext(id_proof.filename)[1].lower()
+        if _ext not in [".jpg", ".jpeg", ".png", ".pdf"]:
+            raise HTTPException(status_code=400, detail="ID proof must be JPG, PNG, or PDF")
+        # Read+size-check happens later, after we have a customer_id for the
+        # filename. For now we'll just defer.
+
+    # Lock + validate every room atomically before changing anything.
+    # If any one is unavailable we abort and the DB rolls back cleanly.
+    locked_rooms: List[Room] = []
+    for item in rooms_payload:
+        rm = (db.query(Room)
+                .filter(Room.room_id == item["room_id"])
+                .with_for_update()
+                .first())
+        if not rm:
+            raise HTTPException(status_code=404, detail=f"Room id {item['room_id']} not found")
+        if rm.status != RoomStatus.available:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Room {rm.room_number} is no longer available. "
+                       "Please re-select rooms and try again.",
+            )
+        locked_rooms.append(rm)
+
+    # ── Customer: create or fetch ─────────────────────────────────────────
     customer = db.query(Customer).filter(Customer.phone == phone).first()
     is_new_customer = customer is None
 
     if customer:
-        # BR-007: Blacklist check
         if customer.blacklisted:
             raise HTTPException(status_code=403, detail=f"Guest is blacklisted: {customer.blacklist_reason}")
-        # Update returning guest info
+        # Allow returning-guest fields to be updated by reception.
         customer.first_name = first_name
         customer.last_name = last_name
         if email:
@@ -203,13 +313,12 @@ async def create_checkin(
         if address:
             customer.address = address
     else:
-        # Normalize optional fields: empty string -> None
+        # Normalize empty strings -> None
         email = email if email else None
         address = address if address else None
         gender = gender if gender else None
-        special_notes = special_notes if special_notes else None
+        special_notes_norm = special_notes if special_notes else None
 
-        # Normalize gender: Male/M -> M, Female/F -> F, Other -> Other
         normalized_gender = None
         if gender:
             g = gender.strip().upper()
@@ -220,99 +329,114 @@ async def create_checkin(
         customer = Customer(
             first_name=first_name, last_name=last_name, phone=phone,
             email=email, address=address, id_type=id_type, id_number=id_number,
-            nationality=nationality, gender=normalized_gender
+            nationality=nationality, gender=normalized_gender,
         )
         db.add(customer)
         db.flush()
+        special_notes = special_notes_norm
 
-    # Handle ID proof upload
-    id_proof_path = customer.id_proof_path  # Keep existing if no new upload
+    # ── R2: ID proof handling ─────────────────────────────────────────────
+    # Mandatory unless the customer already has one on file (skip re-scan
+    # for returning guests — reception said they don't want to re-photograph
+    # the same Aadhaar every visit). Extension was validated early above.
+    has_existing_id = bool(customer.id_proof_path)
     if id_proof and id_proof.filename:
-        # Validate file
         ext = os.path.splitext(id_proof.filename)[1].lower()
-        if ext not in [".jpg", ".jpeg", ".png", ".pdf"]:
-            raise HTTPException(status_code=400, detail="File must be JPG, PNG, or PDF")
         content = await id_proof.read()
         if len(content) > 5 * 1024 * 1024:
-            raise HTTPException(status_code=400, detail="File must be under 5MB")
+            raise HTTPException(status_code=400, detail="ID proof must be under 5MB")
 
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"{first_name.upper()}_{last_name.upper()}_{ts}{ext}"
-        save_path = os.path.join(UPLOAD_DIR, "id_proofs", filename)
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        with open(save_path, "wb") as f:
-            f.write(content)
-        id_proof_path = f"id_proofs/{filename}"
-        customer.id_proof_path = id_proof_path
-    elif is_new_customer:
-        # BR-009: ID proof mandatory for new customers - just warn, don't block for now
-        pass
+        # R2: unique on-disk filename: {customer_id}_{uuid_hex}{ext}.
+        # Customer-id prefix keeps related files grouped; uuid hex guarantees
+        # uniqueness even if two reception desks save in the same second.
+        fname = f"{customer.customer_id}_{uuid.uuid4().hex}{ext}"
+        save_dir = os.path.join(UPLOAD_DIR, "id_proofs")
+        os.makedirs(save_dir, exist_ok=True)
+        save_path = os.path.join(save_dir, fname)
+        try:
+            with open(save_path, "wb") as f:
+                f.write(content)
+            customer.id_proof_path = f"id_proofs/{fname}"
+        except OSError as e:
+            raise HTTPException(status_code=500, detail=f"Could not save ID image: {e}")
+    elif not has_existing_id:
+        # No file attached AND no previous file on record — block.
+        raise HTTPException(
+            status_code=400,
+            detail="ID proof image is mandatory. Upload a JPG/PNG/PDF of the guest's ID.",
+        )
 
-    # Update ID info
+    # Update ID type/number on the customer record (latest given wins)
     customer.id_type = id_type
     customer.id_number = id_number
     db.flush()
 
-    # Get current tariff from settings (BR-008: snapshot at check-in)
-    tariff_key_map = {
-        "deluxe_ac": "tariff_deluxe_ac",
-        "ac": "tariff_ac",
-        "non_ac": "tariff_non_ac",
-        "house": "tariff_house"
-    }
-    tariff_key = tariff_key_map.get(room.room_type, "tariff_non_ac")
-    setting_tariff = get_setting(db, tariff_key, str(float(room.base_tariff)))
-    tariff_per_night = float(setting_tariff)
+    # ── Create one Checkin row per room ───────────────────────────────────
+    created = []
+    for rm, item in zip(locked_rooms, rooms_payload):
+        # R1: per-room rent override. If the user typed a rent for this room,
+        # use it; otherwise fall back to the live default (settings-synced).
+        default_tariff = resolve_default_tariff(db, rm)
+        per_room_tariff = item.get("tariff_per_night")
+        if per_room_tariff is None or per_room_tariff <= 0:
+            per_room_tariff = default_tariff
 
-    # Parse expected checkout (date + time so 24-hour stays work correctly)
-    exp_checkout = parse_checkout_datetime(expected_checkout)
-    if expected_checkout and not exp_checkout:
-        raise HTTPException(
-            status_code=400,
-            detail="expected_checkout must be ISO format "
-                   "('YYYY-MM-DDTHH:MM' or 'YYYY-MM-DD')."
+        per_room_deposit = item.get("deposit_amount")
+        if per_room_deposit is None or per_room_deposit < 0:
+            per_room_deposit = default_tariff  # sensible default = 1 night
+
+        ch = Checkin(
+            customer_id=customer.customer_id,
+            room_id=rm.room_id,
+            checkin_datetime=chk_datetime,
+            expected_checkout=exp_checkout,
+            members_count=members_count,
+            deposit_amount=per_room_deposit,
+            tariff_per_night=per_room_tariff,
+            payment_mode=payment_mode,
+            status=CheckinStatus.active,
+            special_notes=special_notes,
+            sms_alert_preference=sms_alert_preference,
+            checked_in_by=current_user.user_id,
         )
+        db.add(ch)
+        rm.status = RoomStatus.occupied
+        created.append((ch, rm))
 
-    chk_datetime = parse_checkout_datetime(checkin_datetime) if checkin_datetime else datetime.now()
-
-    # Create checkin
-    checkin = Checkin(
-        customer_id=customer.customer_id,
-        room_id=room_id,
-        checkin_datetime=chk_datetime,
-        expected_checkout=exp_checkout,
-        members_count=members_count,
-        deposit_amount=deposit_amount,
-        tariff_per_night=tariff_per_night,
-        payment_mode=payment_mode,
-        status=CheckinStatus.active,
-        special_notes=special_notes,
-        sms_alert_preference=sms_alert_preference,
-        checked_in_by=current_user.user_id
-    )
-    db.add(checkin)
-
-    # Update room status
-    room.status = RoomStatus.occupied
-
-    # Increment visit counter
     customer.total_visits = (customer.total_visits or 0) + 1
 
     db.commit()
-    db.refresh(checkin)
+    for ch, _ in created:
+        db.refresh(ch)
 
-    # Trigger alerts (parameter-based)
-    try:
-        trigger_checkin_alerts(db, checkin, customer, room, sms_alert_preference)
-    except Exception as e:
-        pass  # Don't fail checkin if alert fails
+    # Trigger alerts for each room. Alert failures must not block the response.
+    for ch, rm in created:
+        try:
+            trigger_checkin_alerts(db, ch, customer, rm, sms_alert_preference)
+        except Exception:
+            pass
 
     return {
-        "checkin_id": checkin.checkin_id,
+        "success": True,
         "customer_id": customer.customer_id,
-        "room_number": room.room_number,
-        "tariff_per_night": tariff_per_night,
-        "message": "Check-in successful"
+        "count": len(created),
+        "checkins": [
+            {
+                "checkin_id": ch.checkin_id,
+                "room_id": rm.room_id,
+                "room_number": rm.room_number,
+                "tariff_per_night": float(ch.tariff_per_night),
+                "deposit_amount": float(ch.deposit_amount),
+            }
+            for ch, rm in created
+        ],
+        # Back-compat fields for old callers that expect a single object.
+        "checkin_id": created[0][0].checkin_id,
+        "room_number": created[0][1].room_number,
+        "tariff_per_night": float(created[0][0].tariff_per_night),
+        "message": (
+            f"{len(created)} room(s) checked in" if len(created) > 1 else "Check-in successful"
+        ),
     }
 
 
@@ -356,9 +480,15 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
     customer = checkin.customer
     checkout_time = datetime.now()
 
-    # Calculate nights
+    # Calculate nights using the lodge 24-hour rule:
+    # nights = ceil(total_hours / 24), minimum 1.  This MUST match the
+    # frontend's `nightsBetween` (utils/datetime.js) so what the guest sees
+    # in the Room Detail "Running tab" matches the invoice.
+    # Plain `delta.days` would round DOWN — a 47-hour stay would be billed
+    # as 1 night instead of 2. That's a real billing bug.
     delta = checkout_time - checkin.checkin_datetime
-    nights = max(1, delta.days)
+    total_hours = delta.total_seconds() / 3600
+    nights = max(1, math.ceil(total_hours / 24))
 
     # Calculate amounts
     room_charges = nights * float(checkin.tariff_per_night)

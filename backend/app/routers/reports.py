@@ -200,11 +200,11 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
     # Last 30 days checkins
     thirty_days_ago = today - timedelta(days=30)
     daily_checkins = db.query(
-        cast(Checkin.checkin_datetime, Date).label("day"),
+        func.date(Checkin.checkin_datetime).label("day"),
         func.count(Checkin.checkin_id).label("count")
     ).filter(
         Checkin.checkin_datetime >= thirty_days_ago
-    ).group_by(cast(Checkin.checkin_datetime, Date)).order_by(cast(Checkin.checkin_datetime, Date)).all()
+    ).group_by(func.date(Checkin.checkin_datetime)).order_by(func.date(Checkin.checkin_datetime)).all()
 
     return {
         "kpis": {

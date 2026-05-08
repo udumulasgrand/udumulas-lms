@@ -53,7 +53,11 @@ def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = 
     db.flush()
 
     provider = get_setting(db, "sms_provider", "twilio")
-    api_key = get_setting(db, "sms_api_key", "")
+    # Read the auth token under either name — frontend Settings page writes
+    # `twilio_auth_token` (the actual Twilio terminology), older deployments
+    # may have it under `sms_api_key`. Whichever has a value wins.
+    api_key = (get_setting(db, "twilio_auth_token", "")
+               or get_setting(db, "sms_api_key", ""))
     sms_from = get_setting(db, "sms_from_number", "")
 
     if not api_key:
@@ -104,7 +108,10 @@ def send_email(db: Session, to_email: str, subject: str, html_body: str,
 
     smtp_host = get_setting(db, "smtp_host", "smtp.gmail.com")
     smtp_port = int(get_setting(db, "smtp_port", "587"))
-    smtp_user = get_setting(db, "smtp_user", "")
+    # Accept both names: Settings UI writes `smtp_username`, legacy DB had
+    # `smtp_user`. Whichever has a value wins.
+    smtp_user = (get_setting(db, "smtp_username", "")
+                 or get_setting(db, "smtp_user", ""))
     smtp_password = get_setting(db, "smtp_password", "")
     hotel_name = get_hotel_name(db)
 
@@ -116,9 +123,13 @@ def send_email(db: Session, to_email: str, subject: str, html_body: str,
         return alert
 
     try:
+        # Prefer admin-configured From settings if set, otherwise use SMTP user.
+        from_name = get_setting(db, "email_from_name", "") or hotel_name
+        from_addr = get_setting(db, "email_from_address", "") or smtp_user
+
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
-        msg["From"] = f"{hotel_name} <{smtp_user}>"
+        msg["From"] = f"{from_name} <{from_addr}>"
         msg["To"] = to_email
         msg.attach(MIMEText(html_body, "html"))
 
@@ -126,6 +137,8 @@ def send_email(db: Session, to_email: str, subject: str, html_body: str,
             server.ehlo()
             server.starttls()
             server.login(smtp_user, smtp_password)
+            # Use envelope sender = SMTP user (some providers reject mismatched
+            # MAIL FROM); the displayed From in the headers is the configured one.
             server.sendmail(smtp_user, to_email, msg.as_string())
 
         alert.status = AlertStatus.sent

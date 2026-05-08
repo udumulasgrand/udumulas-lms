@@ -50,6 +50,7 @@ export default function Checkins() {
 
   const location = useLocation();
   const [initialRoom, setInitialRoom] = useState(null);
+  const [initialCustomer, setInitialCustomer] = useState(null);
 
   // Honour ?status=... in the URL (used by the Dashboard "Overdue" tile).
   useEffect(() => {
@@ -76,6 +77,28 @@ export default function Checkins() {
         }
       }).catch(err => {
         console.error("Failed to fetch room for auto-checkin", err);
+      });
+    }
+  }, [location.search, showCheckinModal]);
+
+  // R8d: ?customer=ID loads the guest and opens CheckinModal pre-filled.
+  // Used by the "Check In" button on the Customers page.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const cid = params.get("customer");
+    if (cid && !showCheckinModal) {
+      api.get(`/customers/${cid}`).then(c => {
+        if (c.blacklisted) {
+          toast.error(`⛔ ${c.first_name} ${c.last_name} is blacklisted. Cannot check in.`);
+          navigate(window.location.pathname, { replace: true });
+          return;
+        }
+        setInitialCustomer(c);
+        setShowCheckinModal(true);
+        navigate(window.location.pathname, { replace: true });
+      }).catch(err => {
+        console.error("Failed to load customer for auto-checkin", err);
+        toast.error("Customer not found");
       });
     }
   }, [location.search, showCheckinModal]);
@@ -282,7 +305,12 @@ export default function Checkins() {
       {selectedCheckin && <CheckinDetailModal checkin={selectedCheckin} onClose={() => setSelectedCheckin(null)} />}
       
       {/* New Checkin Modal */}
-      {showCheckinModal && <CheckinModal room={initialRoom} onClose={() => { setShowCheckinModal(false); setInitialRoom(null); }} onSuccess={() => { setShowCheckinModal(false); setInitialRoom(null); fetchCheckins(); }} />}
+      {showCheckinModal && <CheckinModal
+        room={initialRoom}
+        customer={initialCustomer}
+        onClose={() => { setShowCheckinModal(false); setInitialRoom(null); setInitialCustomer(null); }}
+        onSuccess={() => { setShowCheckinModal(false); setInitialRoom(null); setInitialCustomer(null); fetchCheckins(); }}
+      />}
     </div>
   );
 }

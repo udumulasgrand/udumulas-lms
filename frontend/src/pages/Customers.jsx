@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Search, User, Star, Ban, Phone, MapPin, Calendar, ChevronRight, X, Shield, AlertTriangle, Eye, RefreshCw, Edit2, LogOut } from "lucide-react";
+import { Search, User, Star, Ban, Phone, MapPin, Calendar, ChevronRight, X, Shield, AlertTriangle, Eye, RefreshCw, Edit2, LogOut, Upload } from "lucide-react";
 import { api, customersAPI } from "../services/api";
 import { toast } from "react-toastify";
 import { useAuth } from "../context/AuthContext";
@@ -293,29 +293,57 @@ export default function Customers() {
                 </div>
               </div>
 
-              {/* Live Stay Card — Appears only if guest is currently in-house */}
-              {selected.current_stay && (
-                <div className="mx-6 mt-4 p-5 bg-green-50 border border-green-200 rounded-2xl flex items-center justify-between animate-in fade-in slide-in-from-top-2 duration-500">
-                  <div className="flex items-center gap-5">
-                    <div className="w-14 h-14 bg-green-600 rounded-2xl flex flex-col items-center justify-center text-white shadow-lg shadow-green-100">
-                      <span className="text-[10px] font-bold uppercase opacity-80">Room</span>
-                      <span className="text-xl font-bold">{selected.current_stay.room_number}</span>
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-green-700 uppercase tracking-wider">Currently Occupying</p>
-                      <p className="text-sm text-green-800 font-medium">
-                        Checked in on {formatDateTime(selected.current_stay.checkin_datetime)}
-                      </p>
-                    </div>
+              {/* Live Stay Card — Appears only if guest is currently in-house.
+                  R3: a guest may now hold multiple rooms simultaneously, so we
+                  iterate over current_stays. We fall back to current_stay
+                  (singular) for old API consumers. */}
+              {(() => {
+                const stays = selected.current_stays && selected.current_stays.length > 0
+                  ? selected.current_stays
+                  : (selected.current_stay ? [selected.current_stay] : []);
+                if (stays.length === 0) return null;
+                return (
+                  <div className="mx-6 mt-4 space-y-2">
+                    <p className="text-xs font-bold text-green-700 uppercase tracking-wider">
+                      Currently Occupying ({stays.length} room{stays.length !== 1 ? 's' : ''})
+                    </p>
+                    {stays.map((stay) => (
+                      <div
+                        key={stay.checkin_id}
+                        className="p-4 bg-green-50 border border-green-200 rounded-2xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-500"
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className="w-12 h-12 bg-green-600 rounded-xl flex flex-col items-center justify-center text-white shadow-lg shadow-green-100 flex-shrink-0">
+                            <span className="text-[9px] font-bold uppercase opacity-80">Room</span>
+                            <span className="text-base font-bold">{stay.room_number}</span>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs text-green-800 font-semibold truncate">
+                              Since {formatDateTime(stay.checkin_datetime)}
+                            </p>
+                            {stay.expected_checkout && (
+                              <p className="text-[11px] text-green-700">
+                                Expected out: {formatDateTime(stay.expected_checkout)}
+                              </p>
+                            )}
+                            {stay.tariff_per_night && (
+                              <p className="text-[11px] text-gray-600">
+                                ₹{Number(stay.tariff_per_night).toLocaleString('en-IN')}/night
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setCheckoutTarget({ ...stay, customer: selected })}
+                          className="px-4 py-2.5 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-all shadow shadow-red-100 flex items-center gap-1.5 text-sm flex-shrink-0"
+                        >
+                          <LogOut size={14} /> Checkout
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                  <button
-                    onClick={() => setCheckoutTarget({ ...selected.current_stay, customer: selected })}
-                    className="px-6 py-3 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-all shadow-lg shadow-red-100 flex items-center gap-2 hover:scale-105 active:scale-95"
-                  >
-                    <LogOut size={18} /> Checkout Now
-                  </button>
-                </div>
-              )}
+                );
+              })()}
 
               <div className="p-4 sm:p-6 grid grid-cols-2 sm:grid-cols-3 gap-4">
                 <DetailItem icon={<Phone size={14} />} label="Phone" value={selected.phone} />
@@ -325,6 +353,30 @@ export default function Customers() {
                 <DetailItem icon={<MapPin size={14} />} label="State" value={selected.state || "—"} />
                 <DetailItem icon={<Calendar size={14} />} label="First Visit" value={selected.created_at ? formatDate(selected.created_at) : "—"} />
               </div>
+
+              {/* ID image preview / viewer — admin needs to verify the image
+                  on file matches the typed ID number. */}
+              {selected.id_proof_path && (
+                <div className="mx-4 sm:mx-6 mb-4 p-3 bg-gray-50 border border-gray-200 rounded-xl">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs text-gray-700">
+                      <Shield size={14} className="text-green-600" />
+                      <span className="font-semibold">ID image on file</span>
+                      <span className="text-gray-400 truncate max-w-[200px]">
+                        {selected.id_proof_path.split('/').pop()}
+                      </span>
+                    </div>
+                    <a
+                      href={`/uploads/${selected.id_proof_path}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-semibold text-navy hover:underline inline-flex items-center gap-1"
+                    >
+                      <Eye size={12} /> View
+                    </a>
+                  </div>
+                </div>
+              )}
 
               {selected.blacklisted && selected.blacklist_reason && (
                 <div className="mx-6 mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2">
@@ -336,34 +388,56 @@ export default function Customers() {
                 </div>
               )}
 
-              {/* Admin Actions */}
-              {isAdmin && (
-                <div className="px-6 pb-6 flex gap-3 flex-wrap">
+              {/* Actions */}
+              <div className="px-6 pb-6 flex gap-3 flex-wrap">
+                {/* Check In — available to ALL roles (reception staff need this) */}
+                {!selected.current_stay && !selected.blacklisted && (
                   <button
-                    onClick={() => setShowEdit(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-white text-navy border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors"
+                    onClick={() => {
+                      // Navigate to /checkins with ?customer=ID — Checkins.jsx
+                      // will load the guest and open the CheckinModal pre-filled.
+                      window.location.href = `/checkins?customer=${selected.customer_id}`
+                    }}
+                    className="flex items-center gap-2 px-4 py-2 bg-navy text-white rounded-xl text-sm font-bold hover:bg-navy/90 transition-colors"
                   >
-                    <Edit2 size={14} /> Edit Guest
+                    <LogOut size={14} className="rotate-180" /> Check In
                   </button>
-                  <button
-                    onClick={handleToggleVIP}
-                    disabled={actionLoading || selected.blacklisted}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 ${
-                      selected.is_vip
-                        ? "bg-gold/20 text-gold hover:bg-gold/30"
-                        : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                    }`}
-                  >
-                    <Star size={14} className={selected.is_vip ? "fill-gold text-gold" : ""} />
-                    {selected.is_vip ? "Remove VIP" : "Mark as VIP"}
-                  </button>
-                  <BlacklistButton
-                    customer={selected}
-                    onToggle={handleToggleBlacklist}
-                    loading={actionLoading}
-                  />
-                </div>
-              )}
+                )}
+                {selected.current_stay && (
+                  <span className="flex items-center gap-2 px-4 py-2 bg-green-50 text-green-700 border border-green-200 rounded-xl text-sm font-medium">
+                    ✓ Currently checked in
+                  </span>
+                )}
+                {/* Edit — available to all roles too */}
+                <button
+                  onClick={() => setShowEdit(true)}
+                  className="flex items-center gap-2 px-4 py-2 bg-white text-navy border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors"
+                >
+                  <Edit2 size={14} /> Edit Guest
+                </button>
+                {/* VIP / Blacklist — admin-only */}
+                {isAdmin && (
+                  <>
+                    <button
+                      onClick={handleToggleVIP}
+                      disabled={actionLoading || selected.blacklisted}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 ${
+                        selected.is_vip
+                          ? "bg-gold/20 text-gold hover:bg-gold/30"
+                          : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                      }`}
+                    >
+                      <Star size={14} className={selected.is_vip ? "fill-gold text-gold" : ""} />
+                      {selected.is_vip ? "Remove VIP" : "Mark as VIP"}
+                    </button>
+                    <BlacklistButton
+                      customer={selected}
+                      onToggle={handleToggleBlacklist}
+                      loading={actionLoading}
+                    />
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Stay History */}
@@ -539,88 +613,109 @@ function BlacklistButton({ customer, onToggle, loading }) {
 }
 
 function EditCustomerModal({ customer, onClose, onSuccess }) {
-  // Critical / ID-document fields are LOCKED once the guest has any check-in
-  // record on file. Reception staff can only update contact-info fields
-  // (email, address). Admin overrides could unlock these via a dedicated
-  // back-office screen — out of scope here.
-  const hasCheckedInBefore =
-    Boolean(customer.current_stay) || (customer.total_visits || 0) > 0;
-
+  // R6: lock removed — all fields editable for any customer regardless of
+  // stay history. Reception staff need to be able to fix typos in names,
+  // update phone numbers, correct ID details, and re-upload ID images.
   const [form, setForm] = useState({
-    first_name: customer.first_name,
-    last_name: customer.last_name,
-    phone: customer.phone,
+    first_name: customer.first_name || "",
+    last_name: customer.last_name || "",
+    phone: customer.phone || "",
     email: customer.email || "",
     nationality: customer.nationality || "Indian",
     gender: customer.gender || "",
     address: customer.address || "",
+    id_type: customer.id_type || "aadhar",
+    id_number: customer.id_number || "",
   });
   const [step, setStep] = useState('form');
   const [loading, setLoading] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [idFile, setIdFile] = useState(null);
 
-  // Track what actually changed compared to the original record so we can
-  // (a) ask before discarding edits and (b) only PUT the edited fields.
+  // Track what changed vs. the original record (for "discard?" prompt and
+  // for sending only the changed fields on PUT).
   const dirty = (
-    form.first_name !== customer.first_name ||
-    form.last_name !== customer.last_name ||
-    form.phone !== customer.phone ||
+    form.first_name !== (customer.first_name || "") ||
+    form.last_name !== (customer.last_name || "") ||
+    form.phone !== (customer.phone || "") ||
     form.email !== (customer.email || "") ||
     form.nationality !== (customer.nationality || "Indian") ||
     form.gender !== (customer.gender || "") ||
-    form.address !== (customer.address || "")
+    form.address !== (customer.address || "") ||
+    form.id_type !== (customer.id_type || "aadhar") ||
+    form.id_number !== (customer.id_number || "") ||
+    !!idFile
   );
 
   const attemptClose = () => {
     if (loading) return;
-    if (dirty || step === 'preview') {
-      setShowCloseConfirm(true);
-    } else {
-      onClose();
-    }
+    if (dirty || step === 'preview') setShowCloseConfirm(true);
+    else onClose();
   };
 
-  // ESC closes the modal (asks if there are unsaved edits).
+  // ESC closes (with confirm if dirty)
   useEffect(() => {
-    const handler = (e) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        attemptClose();
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    const h = (e) => { if (e.key === 'Escape') { e.stopPropagation(); attemptClose(); } };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dirty, loading, step]);
 
+  const validateForm = () => {
+    if (!form.first_name || form.first_name.length < 2) {
+      toast.error("First name must be at least 2 characters"); return false;
+    }
+    if (!form.last_name || form.last_name.length < 2) {
+      toast.error("Last name must be at least 2 characters"); return false;
+    }
+    if (!/^\d{10}$/.test(form.phone)) {
+      toast.error("Phone must be 10 digits"); return false;
+    }
+    if (!form.id_number) {
+      toast.error("ID number is required"); return false;
+    }
+    return true;
+  };
+
   const handleReview = (e) => {
     e.preventDefault();
+    if (!validateForm()) return;
     setStep('preview');
   };
 
   const processSubmit = async () => {
     setLoading(true);
     try {
-      // Only send fields that are actually editable for this guest.
-      const payload = hasCheckedInBefore
-        ? { email: form.email, address: form.address }
-        : { ...form, gender: form.gender === "" ? null : form.gender };
+      // Send all editable fields (R6: no field-locking).
+      const payload = {
+        first_name: form.first_name,
+        last_name: form.last_name,
+        phone: form.phone,
+        email: form.email || null,
+        address: form.address || null,
+        nationality: form.nationality || "Indian",
+        gender: form.gender === "" ? null : form.gender,
+        id_type: form.id_type,
+        id_number: form.id_number,
+      };
       await customersAPI.update(customer.customer_id, payload);
+
+      // Then upload the new ID file if one was picked.
+      if (idFile) {
+        const fd = new FormData();
+        fd.append("file", idFile);
+        await api.postForm(`/customers/${customer.customer_id}/id-proof`, fd);
+      }
+
       toast.success("Guest details updated");
       onSuccess({ ...customer, ...payload });
-    } catch {
-      toast.error("Update failed");
+    } catch (err) {
+      const msg = err.response?.data?.detail || err.message || "Update failed";
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
-
-  // Helper to render a locked / editable input row consistently.
-  const lockedNote = (
-    <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
-      <Shield size={9} /> Locked
-    </span>
-  );
 
   return (
     <div
@@ -628,18 +723,12 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
       onClick={(e) => e.target === e.currentTarget && attemptClose()}
     >
       <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-        {/* Sticky header so the close button is always reachable. */}
         <div className="bg-navy text-white px-6 py-4 flex items-center justify-between flex-shrink-0">
           <h3 className="font-playfair text-lg font-bold">
             {step === 'form' ? 'Edit Guest Details' : 'Review Changes'}
           </h3>
-          <button
-            type="button"
-            onClick={attemptClose}
-            aria-label="Close"
-            title="Close (Esc)"
-            className="text-white/70 hover:text-white hover:bg-white/10 rounded-full p-1.5 transition-colors"
-          >
+          <button type="button" onClick={attemptClose} aria-label="Close" title="Close (Esc)"
+            className="text-white/70 hover:text-white hover:bg-white/10 rounded-full p-1.5 transition-colors">
             <X size={18} />
           </button>
         </div>
@@ -647,117 +736,99 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
         <div className="overflow-y-auto flex-1">
         {step === 'form' ? (
         <form onSubmit={handleReview} className="p-6 space-y-4">
-          {hasCheckedInBefore && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2">
-              <AlertTriangle size={16} className="text-amber-600 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs font-bold text-amber-800">
-                  Guest has check-in records on file
-                </p>
-                <p className="text-[11px] text-amber-700 mt-0.5">
-                  Identity fields (name, phone, gender, nationality) are locked to keep
-                  them in sync with past invoices. You may
-                  still update contact details (email, address).
-                </p>
-              </div>
-            </div>
-          )}
-
+          {/* Name */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">
-                First Name {hasCheckedInBefore && lockedNote}
-              </label>
-              <input
-                type="text"
-                required
-                disabled={hasCheckedInBefore}
-                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
-                  hasCheckedInBefore
-                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
-                    : 'focus:outline-none focus:border-gold'
-                }`}
+              <label className="text-xs font-bold text-gray-500 uppercase">First Name</label>
+              <input type="text" required
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
                 value={form.first_name}
-                onChange={e => setForm({ ...form, first_name: e.target.value })}
-              />
+                onChange={e => setForm({ ...form, first_name: e.target.value })} />
             </div>
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">
-                Last Name {hasCheckedInBefore && lockedNote}
-              </label>
-              <input
-                type="text"
-                required
-                disabled={hasCheckedInBefore}
-                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
-                  hasCheckedInBefore
-                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
-                    : 'focus:outline-none focus:border-gold'
-                }`}
+              <label className="text-xs font-bold text-gray-500 uppercase">Last Name</label>
+              <input type="text" required
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
                 value={form.last_name}
-                onChange={e => setForm({ ...form, last_name: e.target.value })}
-              />
+                onChange={e => setForm({ ...form, last_name: e.target.value })} />
             </div>
           </div>
+          {/* Phone + Email */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">
-                Phone {hasCheckedInBefore && lockedNote}
-              </label>
-              <input
-                type="tel"
-                required
-                disabled={hasCheckedInBefore}
-                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
-                  hasCheckedInBefore
-                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
-                    : 'focus:outline-none focus:border-gold'
-                }`}
+              <label className="text-xs font-bold text-gray-500 uppercase">Phone</label>
+              <input type="tel" required maxLength={10}
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
                 value={form.phone}
-                onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, '') })}
-              />
+                onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, '') })} />
             </div>
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase">Email</label>
-              <input
-                type="email"
-                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+              <input type="email"
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
                 value={form.email}
-                onChange={e => setForm({ ...form, email: e.target.value })}
-              />
+                onChange={e => setForm({ ...form, email: e.target.value })} />
             </div>
           </div>
+          {/* ID Type + Number */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">
-                Nationality {hasCheckedInBefore && lockedNote}
-              </label>
-              <input
-                type="text"
-                disabled={hasCheckedInBefore}
-                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
-                  hasCheckedInBefore
-                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
-                    : 'focus:outline-none focus:border-gold'
-                }`}
-                value={form.nationality}
-                onChange={e => setForm({ ...form, nationality: e.target.value })}
-              />
+              <label className="text-xs font-bold text-gray-500 uppercase">ID Type</label>
+              <select
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
+                value={form.id_type}
+                onChange={e => setForm({ ...form, id_type: e.target.value })}>
+                <option value="aadhar">Aadhar Card</option>
+                <option value="driving_license">Driving License</option>
+                <option value="voter_id">Voter ID</option>
+                <option value="passport">Passport</option>
+                <option value="pan">PAN Card</option>
+              </select>
             </div>
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">
-                Gender {hasCheckedInBefore && lockedNote}
-              </label>
+              <label className="text-xs font-bold text-gray-500 uppercase">ID Number</label>
+              <input type="text"
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm uppercase focus:outline-none focus:border-gold"
+                value={form.id_number}
+                onChange={e => setForm({ ...form, id_number: e.target.value.toUpperCase() })} />
+            </div>
+          </div>
+          {/* ID Proof file upload */}
+          <div>
+            <label className="text-xs font-bold text-gray-500 uppercase">
+              Replace ID Proof <span className="text-gray-400 font-normal">(JPG/PNG/PDF, max 5MB)</span>
+            </label>
+            <label className="mt-1 flex items-center gap-3 border-2 border-dashed border-gray-300 rounded-lg p-3 cursor-pointer hover:border-navy transition-colors">
+              <Upload size={16} className="text-gray-400" />
+              <span className="text-sm text-gray-500 truncate">
+                {idFile ? idFile.name : (customer.id_proof_path ? 'Replace existing ID image' : 'Upload ID image')}
+              </span>
+              <input type="file" className="hidden" accept=".jpg,.jpeg,.png,.pdf"
+                onChange={e => setIdFile(e.target.files[0])} />
+            </label>
+            {customer.id_proof_path && !idFile && (
+              <div className="flex items-center justify-between mt-1">
+                <p className="text-[10px] text-green-600">✓ ID image already on file</p>
+                <a href={`/uploads/${customer.id_proof_path}`} target="_blank" rel="noopener noreferrer"
+                  className="text-[10px] font-bold text-navy hover:underline">View existing →</a>
+              </div>
+            )}
+          </div>
+          {/* Nationality + Gender */}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">Nationality</label>
+              <input type="text"
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
+                value={form.nationality}
+                onChange={e => setForm({ ...form, nationality: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">Gender</label>
               <select
-                disabled={hasCheckedInBefore}
-                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
-                  hasCheckedInBefore
-                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
-                    : 'focus:outline-none focus:border-gold'
-                }`}
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
                 value={form.gender}
-                onChange={e => setForm({ ...form, gender: e.target.value })}
-              >
+                onChange={e => setForm({ ...form, gender: e.target.value })}>
                 <option value="">Select</option>
                 <option value="M">Male</option>
                 <option value="F">Female</option>
@@ -765,28 +836,21 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
               </select>
             </div>
           </div>
+          {/* Address */}
           <div>
             <label className="text-xs font-bold text-gray-500 uppercase">Address</label>
-            <textarea
-              rows={2}
-              className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm resize-none"
+            <textarea rows={2}
+              className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold resize-none"
               value={form.address}
-              onChange={e => setForm({ ...form, address: e.target.value })}
-            />
+              onChange={e => setForm({ ...form, address: e.target.value })} />
           </div>
           <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={attemptClose}
-              className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors"
-            >
+            <button type="button" onClick={attemptClose}
+              className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={!dirty}
-              className="flex-1 py-2.5 bg-navy text-white rounded-xl text-sm font-bold hover:bg-navy/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
+            <button type="submit" disabled={!dirty}
+              className="flex-1 py-2.5 bg-navy text-white rounded-xl text-sm font-bold hover:bg-navy/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
               Review Changes ➔
             </button>
           </div>
@@ -812,6 +876,10 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
                 <p className="text-sm font-semibold text-gray-800">{form.email || '—'}</p>
               </div>
               <div>
+                <p className="text-xs text-gray-400">ID</p>
+                <p className="text-sm font-semibold text-gray-800">{form.id_type.toUpperCase()} {form.id_number}</p>
+              </div>
+              <div>
                 <p className="text-xs text-gray-400">Nationality</p>
                 <p className="text-sm font-semibold text-gray-800">{form.nationality}</p>
               </div>
@@ -826,19 +894,20 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
                 <p className="text-sm font-semibold text-gray-800">{form.address}</p>
               </div>
             )}
-            {hasCheckedInBefore && (
-              <p className="text-[11px] text-amber-700 pt-2 border-t border-gray-200">
-                Only contact info (email, address) will actually be updated.
-                Identity fields are locked.
+            {idFile && (
+              <p className="text-[11px] text-blue-700 bg-blue-50 px-2 py-1.5 rounded border-t border-gray-200">
+                📎 New ID image will be uploaded: <strong>{idFile.name}</strong>
               </p>
             )}
           </div>
           <div className="flex gap-3">
-            <button type="button" onClick={() => setStep('form')} disabled={loading} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">
+            <button type="button" onClick={() => setStep('form')} disabled={loading}
+              className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">
               ← Back to Edit
             </button>
-            <button type="button" onClick={processSubmit} disabled={loading} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-bold hover:bg-green-700 transition-colors disabled:opacity-50">
-              {loading ? "Saving..." : "✅ Confirm & Save"}
+            <button type="button" onClick={processSubmit} disabled={loading}
+              className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-bold hover:bg-green-700 transition-colors disabled:opacity-50">
+              {loading ? "Saving…" : "✅ Confirm & Save"}
             </button>
           </div>
         </div>
@@ -847,28 +916,18 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
       </div>
 
       {showCloseConfirm && (
-        <div
-          className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4"
-          onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}
-        >
+        <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
             <h3 className="font-playfair text-lg font-bold text-navy">Discard changes?</h3>
-            <p className="text-sm text-gray-600 mt-2">
-              Your edits to this guest profile will be lost. Close anyway?
-            </p>
+            <p className="text-sm text-gray-600 mt-2">Your edits to this guest profile will be lost. Close anyway?</p>
             <div className="flex gap-3 mt-5">
-              <button
-                type="button"
-                onClick={() => setShowCloseConfirm(false)}
-                className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50"
-              >
+              <button type="button" onClick={() => setShowCloseConfirm(false)}
+                className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">
                 Keep Editing
               </button>
-              <button
-                type="button"
-                onClick={() => { setShowCloseConfirm(false); onClose(); }}
-                className="flex-1 py-2.5 bg-red-600 text-white rounded-xl text-sm font-bold hover:bg-red-700"
-              >
+              <button type="button" onClick={() => { setShowCloseConfirm(false); onClose(); }}
+                className="flex-1 py-2.5 bg-red-600 text-white rounded-xl text-sm font-bold hover:bg-red-700">
                 Discard &amp; Close
               </button>
             </div>

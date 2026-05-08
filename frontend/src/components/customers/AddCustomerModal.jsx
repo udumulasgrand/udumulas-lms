@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
-import { customersAPI } from '../../services/api'
+import { api, customersAPI } from '../../services/api'
 import { toast } from 'react-toastify'
-import { X, User, Phone, Mail, MapPin, Shield, Calendar } from 'lucide-react'
+import { X, User, Phone, Mail, MapPin, Shield, Calendar, Upload } from 'lucide-react'
 
 const ID_TYPES = [
   { value: 'aadhar', label: 'Aadhar Card', placeholder: '12-digit number', pattern: /^\d{12}$/ },
@@ -13,6 +13,7 @@ const ID_TYPES = [
 
 export default function AddCustomerModal({ onClose, onSuccess }) {
   const [loading, setLoading] = useState(false)
+  const [idFile, setIdFile] = useState(null)
   const [form, setForm] = useState({
     first_name: '',
     last_name: '',
@@ -51,6 +52,21 @@ export default function AddCustomerModal({ onClose, onSuccess }) {
     try {
       const payload = { ...form, gender: form.gender || null }
       const data = await customersAPI.create(payload)
+      const newCustomerId = data?.data?.customer_id || data?.customer_id
+
+      // If admin attached an ID image at creation time, upload it now using
+      // the dedicated ID-proof endpoint. Failure to upload doesn't roll back
+      // the customer record (they can re-upload from the customer panel).
+      if (idFile && newCustomerId) {
+        try {
+          const fd = new FormData()
+          fd.append('file', idFile)
+          await api.postForm(`/customers/${newCustomerId}/id-proof`, fd)
+        } catch (e) {
+          toast.warn('Customer created, but ID image upload failed. Use Edit Guest to retry.')
+        }
+      }
+
       toast.success('Customer created successfully')
       onSuccess(data)
     } catch (err) {
@@ -199,6 +215,21 @@ export default function AddCustomerModal({ onClose, onSuccess }) {
                 <option value="Other">Other</option>
               </select>
             </div>
+          </div>
+
+          {/* ID Proof file upload — same flow as Check-in form so admin can
+              capture the ID at customer creation and skip re-upload at first
+              check-in. */}
+          <div>
+            <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+              ID Proof Image <span className="text-gray-400 font-normal normal-case">(JPG/PNG/PDF, max 5MB — optional, but speeds up first check-in)</span>
+            </label>
+            <label className="mt-1 flex items-center gap-3 border-2 border-dashed border-gray-300 rounded-lg p-3 cursor-pointer hover:border-navy transition-colors">
+              <Upload size={16} className="text-gray-400" />
+              <span className="text-sm text-gray-500 truncate">{idFile ? idFile.name : 'Click to attach ID image'}</span>
+              <input type="file" className="hidden" accept=".jpg,.jpeg,.png,.pdf"
+                onChange={e => setIdFile(e.target.files[0])} />
+            </label>
           </div>
 
           <div className="flex items-center gap-2 pt-2">

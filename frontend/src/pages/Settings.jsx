@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Save, Upload, Eye, EyeOff, Hotel, Bell, IndianRupee, Settings as SettingsIcon, RefreshCw, CheckCircle, AlertTriangle, Wifi, Sparkles } from "lucide-react";
+import { Save, Upload, Eye, EyeOff, Hotel, Bell, IndianRupee, Settings as SettingsIcon, RefreshCw, CheckCircle, AlertTriangle, Wifi, Sparkles, X } from "lucide-react";
 import { api } from "../services/api";
 import { toast } from "react-toastify";
 import { useSettings } from "../context/SettingsContext";
@@ -69,7 +69,8 @@ export default function Settings() {
       // Save logo first if changed
       if (logoFile) {
         const formData = new FormData();
-        formData.append("file", logoFile);
+        // Backend accepts both 'logo' and 'file'; we send the documented name.
+        formData.append("logo", logoFile);
         await api.postForm("/settings/logo", formData);
         setLogoFile(null);
       }
@@ -81,8 +82,10 @@ export default function Settings() {
       await refreshSettings();
       toast.success("Settings saved successfully!");
       fetchSettings();
-    } catch {
-      toast.error("Failed to save settings");
+    } catch (err) {
+      // Surface the real error so admin can see if e.g. tariff value is invalid.
+      const msg = err?.message || err?.data?.detail || "Failed to save settings";
+      toast.error(typeof msg === "string" ? msg : "Failed to save settings");
     } finally {
       setSaving(false);
     }

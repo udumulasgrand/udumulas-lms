@@ -67,8 +67,6 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
     ? nightsBetween(checkin.checkin_datetime, new Date())
     : 0;
 
-  const estimatedAmount = checkin ? nights * checkin.tariff_per_night : 0;
-
   return (
     <div
       className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
@@ -140,16 +138,67 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
                 </div>
               </div>
 
-              {/* Billing Estimate */}
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] text-amber-700 font-bold uppercase">Estimated Bill</p>
-                    <p className="text-2xl font-bold text-amber-900">₹{estimatedAmount.toLocaleString("en-IN")}</p>
+              {/* R8c: Running tab — clear breakdown so reception can quote
+                  the guest the right number BEFORE clicking Process Checkout.
+                  When the confirmation box is open and admin types in
+                  additional charges/discount, the live total updates here. */}
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-amber-700">Room charges</span>
+                  <span className="font-semibold text-amber-900">
+                    ₹{(nights * Number(checkin.tariff_per_night || 0)).toLocaleString("en-IN")}
+                    <span className="text-amber-600 font-normal ml-1">
+                      ({nights} × ₹{Number(checkin.tariff_per_night || 0).toLocaleString("en-IN")})
+                    </span>
+                  </span>
+                </div>
+                {Number(checkoutData.additional_charges) > 0 && (
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-amber-700">+ Additional charges</span>
+                    <span className="font-semibold text-amber-900">
+                      ₹{Number(checkoutData.additional_charges).toLocaleString("en-IN")}
+                    </span>
                   </div>
-                  <div className="text-right text-[10px] text-amber-600">
-                    {nights} nights × ₹{checkin.tariff_per_night}
+                )}
+                {Number(checkoutData.discount) > 0 && (
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-green-700">− Discount</span>
+                    <span className="font-semibold text-green-700">
+                      −₹{Number(checkoutData.discount).toLocaleString("en-IN")}
+                    </span>
                   </div>
+                )}
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-amber-700">− Deposit on file</span>
+                  <span className="font-semibold text-green-700">
+                    −₹{Number(checkin.deposit_amount || 0).toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-amber-300">
+                  <span className="text-[10px] text-amber-700 font-bold uppercase">
+                    {(() => {
+                      const tab = nights * Number(checkin.tariff_per_night || 0)
+                                 + Number(checkoutData.additional_charges || 0)
+                                 - Number(checkoutData.discount || 0)
+                                 - Number(checkin.deposit_amount || 0);
+                      return tab >= 0 ? 'Amount due from guest' : 'Refund to guest';
+                    })()}
+                  </span>
+                  <span className={`text-2xl font-bold ${(() => {
+                    const tab = nights * Number(checkin.tariff_per_night || 0)
+                               + Number(checkoutData.additional_charges || 0)
+                               - Number(checkoutData.discount || 0)
+                               - Number(checkin.deposit_amount || 0);
+                    return tab >= 0 ? 'text-amber-900' : 'text-green-700';
+                  })()}`}>
+                    ₹{(() => {
+                      const tab = nights * Number(checkin.tariff_per_night || 0)
+                                 + Number(checkoutData.additional_charges || 0)
+                                 - Number(checkoutData.discount || 0)
+                                 - Number(checkin.deposit_amount || 0);
+                      return Math.abs(tab).toLocaleString("en-IN");
+                    })()}
+                  </span>
                 </div>
               </div>
 

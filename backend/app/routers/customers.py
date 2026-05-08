@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
 from typing import Optional, List
@@ -7,9 +7,10 @@ from ..models import Customer, Checkin, CheckinStatus
 from ..auth import get_current_user, require_admin
 from pydantic import BaseModel, validator
 from datetime import date
-import re
+import re, os, uuid
 
 router = APIRouter(prefix="/api/customers", tags=["customers"])
+UPLOAD_DIR = os.getenv("UPLOAD_DIR", "./uploads")
 
 
 class CustomerCreate(BaseModel):
@@ -84,6 +85,22 @@ def customer_to_dict(c: Customer, include_history: bool = False):
         "blacklist_reason": c.blacklist_reason,
         "imported_from_excel": c.imported_from_excel,
         "is_active": c.is_active,
+        # All active check-ins. Single-room guests will have one entry; R3
+        # multi-room guests get the full list. `current_stay` (singular) is
+        # kept for back-compat with consumers that expect just one.
+        "current_stays": [
+            {
+                "checkin_id": ch.checkin_id,
+                "room_number": ch.room.room_number if ch.room else None,
+                "room_type": ch.room.room_type if ch.room else None,
+                "checkin_datetime": ch.checkin_datetime.isoformat(),
+                "expected_checkout": ch.expected_checkout.isoformat() if ch.expected_checkout else None,
+                "tariff_per_night": float(ch.tariff_per_night),
+                "deposit_amount": float(ch.deposit_amount or 0),
+            }
+            for ch in (c.checkins or [])
+            if ch.status == CheckinStatus.active
+        ],
         "current_stay": next((
             {
                 "checkin_id": ch.checkin_id,
@@ -210,10 +227,61 @@ def update_customer(customer_id: int, body: CustomerUpdate,
     customer = db.query(Customer).filter(Customer.customer_id == customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # If phone is being changed, ensure no other customer holds the new number.
+    new_phone = body.phone
+    if new_phone is not None and new_phone != customer.phone:
+        clash = (db.query(Customer)
+                   .filter(Customer.phone == new_phone,
+                           Customer.customer_id != customer_id)
+                   .first())
+        if clash:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Phone {new_phone} already belongs to another guest "
+                       f"({clash.first_name} {clash.last_name}).",
+            )
     for field, value in body.dict(exclude_unset=True).items():
         setattr(customer, field, value)
     db.commit()
     return {"success": True, "message": "Customer updated"}
+
+
+@router.post("/{customer_id}/id-proof")
+async def upload_id_proof(
+    customer_id: int,
+    file: Optional[UploadFile] = File(None),
+    id_proof: Optional[UploadFile] = File(None),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """R6: replace the ID-proof image on file for an existing customer.
+    Accepts the file under either field name `file` or `id_proof`."""
+    customer = db.query(Customer).filter(Customer.customer_id == customer_id).first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    upload = file or id_proof
+    if upload is None or not upload.filename:
+        raise HTTPException(status_code=422, detail="No file provided (use field name 'file' or 'id_proof')")
+
+    ext = os.path.splitext(upload.filename)[1].lower()
+    if ext not in [".jpg", ".jpeg", ".png", ".pdf"]:
+        raise HTTPException(status_code=400, detail="ID proof must be JPG, PNG, or PDF")
+    content = await upload.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="ID proof must be under 5MB")
+
+    # Same naming scheme as create_checkin: {customer_id}_{uuid}{ext}
+    fname = f"{customer.customer_id}_{uuid.uuid4().hex}{ext}"
+    save_dir = os.path.join(UPLOAD_DIR, "id_proofs")
+    os.makedirs(save_dir, exist_ok=True)
+    save_path = os.path.join(save_dir, fname)
+    with open(save_path, "wb") as f:
+        f.write(content)
+
+    customer.id_proof_path = f"id_proofs/{fname}"
+    db.commit()
+    return {"success": True, "id_proof_path": customer.id_proof_path}
 
 
 @router.patch("/{customer_id}/vip")

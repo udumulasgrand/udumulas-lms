@@ -28,7 +28,15 @@ export default function Dashboard() {
   useEffect(() => {
     fetchDashboard()
     const interval = setInterval(fetchDashboard, 120000) // refresh every 2 min
-    return () => clearInterval(interval)
+    // R8a: refetch when the user comes back to this tab — covers the
+    // "checked in from Rooms, now looking at Dashboard" case so counts
+    // don't look stale until the next 2-minute tick.
+    const onFocus = () => fetchDashboard()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [])
 
   if (loading) return (
@@ -39,20 +47,31 @@ export default function Dashboard() {
 
   const kpis = data?.kpis || {}
 
-  // Order matters — keep status-related cards (available / occupied / blocked /
-  // maintenance) grouped so the Dashboard mirrors the Room Management legend.
+  // R4: cards ordered by ATTENTION PRIORITY, not just by category.
+  // "Things you need to act on" first (Overdue, Due Checkout, Available
+  // for the next walk-in), then revenue/utilisation, then reference counts.
   const kpiCards = [
-    { label: 'Total Rooms', value: kpis.total_rooms, icon: BedDouble, color: 'text-blue-600', bg: 'bg-blue-50' },
+    { label: 'Overdue', value: kpis.overdue_count, icon: AlertCircle, color: 'text-red-700', bg: 'bg-red-50', alert: kpis.overdue_count > 0, onClick: () => navigate('/checkins?status=overdue') },
+    { label: 'Due Checkout', value: kpis.due_checkout_today, icon: Clock, color: 'text-orange-600', bg: 'bg-orange-50', onClick: () => navigate('/rooms?filter=checkout_due') },
     { label: 'Available', value: kpis.available_rooms, icon: DoorOpen, color: 'text-green-600', bg: 'bg-green-50', onClick: () => navigate('/rooms?filter=available') },
     { label: 'Occupied', value: kpis.occupied_rooms, icon: Users, color: 'text-red-600', bg: 'bg-red-50', onClick: () => navigate('/rooms?filter=occupied') },
-    { label: 'Blocked', value: kpis.blocked_rooms ?? 0, icon: Ban, color: 'text-gray-600', bg: 'bg-gray-100', onClick: () => navigate('/rooms?filter=blocked') },
-    { label: 'Maintenance', value: kpis.maintenance_rooms ?? 0, icon: Wrench, color: 'text-amber-700', bg: 'bg-amber-50', onClick: () => navigate('/rooms?filter=maintenance') },
-    { label: 'Due Checkout', value: kpis.due_checkout_today, icon: Clock, color: 'text-orange-600', bg: 'bg-orange-50', onClick: () => navigate('/rooms?filter=checkout_due') },
-    { label: 'Total Guests', value: kpis.total_customers, icon: Users, color: 'text-purple-600', bg: 'bg-purple-50', onClick: () => navigate('/customers') },
     { label: "Today's Revenue", value: `₹${(kpis.today_revenue || 0).toLocaleString('en-IN')}`, icon: DollarSign, color: 'text-gold', bg: 'bg-amber-50' },
     { label: 'Occupancy %', value: `${kpis.occupancy_rate || 0}%`, icon: TrendingUp, color: 'text-indigo-600', bg: 'bg-indigo-50' },
-    { label: 'Overdue', value: kpis.overdue_count, icon: AlertCircle, color: 'text-red-700', bg: 'bg-red-50', alert: kpis.overdue_count > 0, onClick: () => navigate('/checkins?status=overdue') },
+    { label: 'Total Guests', value: kpis.total_customers, icon: Users, color: 'text-purple-600', bg: 'bg-purple-50', onClick: () => navigate('/customers') },
+    { label: 'Total Rooms', value: kpis.total_rooms, icon: BedDouble, color: 'text-blue-600', bg: 'bg-blue-50' },
+    { label: 'Blocked', value: kpis.blocked_rooms ?? 0, icon: Ban, color: 'text-gray-600', bg: 'bg-gray-100', onClick: () => navigate('/rooms?filter=blocked') },
+    { label: 'Maintenance', value: kpis.maintenance_rooms ?? 0, icon: Wrench, color: 'text-amber-700', bg: 'bg-amber-50', onClick: () => navigate('/rooms?filter=maintenance') },
   ]
+
+  // R4: relative-time formatter for the activity feed ("2h ago", "5m ago").
+  const relativeTime = (iso) => {
+    if (!iso) return ''
+    const diff = (Date.now() - new Date(iso).getTime()) / 1000
+    if (diff < 60) return 'just now'
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
+    return `${Math.floor(diff / 86400)}d ago`
+  }
 
   const roomTypeLabels = {
     deluxe_ac: 'Deluxe AC', ac: 'AC', non_ac: 'Non-AC', house: 'House'
@@ -60,18 +79,28 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">{settings.hotel_name}</h1>
-          <p className="text-gray-500 text-sm mt-0.5">Operations Dashboard</p>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={() => navigate('/checkins')}
-            className="btn-primary flex items-center gap-2 text-sm">
-            <Zap size={14} /> New Check-in
+      {/* Header — single greeting line, no duplicate "New Check-in" button
+          (the icon below in Quick Actions does the same thing). */}
+      <div>
+        <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">{settings.hotel_name}</h1>
+        <p className="text-gray-500 text-sm mt-0.5">Operations Dashboard</p>
+      </div>
+
+      {/* R4: Quick Actions moved to TOP — these are the things reception does
+          most often, so they get the prime real estate. */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        {[
+          { label: 'New Check-in', icon: '✅', to: '/checkins' },
+          { label: 'Search Customer', icon: '🔍', to: '/customers' },
+          { label: 'Room Availability', icon: '🏨', to: '/rooms?filter=available' },
+          { label: 'Outstanding Dues', icon: '⚠️', to: '/checkins?status=overdue' },
+        ].map((a, i) => (
+          <button key={i} onClick={() => navigate(a.to)}
+            className="card hover:shadow-md cursor-pointer transition-all text-center py-5 border-2 border-transparent hover:border-gold/30">
+            <div className="text-3xl mb-1.5">{a.icon}</div>
+            <p className="text-sm font-medium text-navy">{a.label}</p>
           </button>
-        </div>
+        ))}
       </div>
 
       {/* KPI Cards */}
@@ -126,7 +155,7 @@ export default function Dashboard() {
                   { name: 'Blocked', value: kpis.blocked_rooms },
                   { name: 'Maintenance', value: kpis.maintenance_rooms }
                 ].filter(d => d.value > 0)}
-                  cx="50%" cy="50%" outerRadius={80} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
+                  cx="50%" cy="50%" outerRadius={80} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
                   {COLORS.map((color, i) => <Cell key={i} fill={color} />)}
                 </Pie>
                 <Tooltip />
@@ -162,29 +191,16 @@ export default function Dashboard() {
               }`}>
                 <span className="text-lg">{item.icon}</span>
                 <span className="flex-1 text-gray-700">{item.message}</span>
-                <span className="text-xs text-gray-400">
-                  {new Date(item.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                <span className="text-xs text-gray-400 flex-shrink-0">
+                  {/* R4: relative time first ("2h ago"), absolute time as tooltip */}
+                  <span title={new Date(item.time).toLocaleString('en-IN')}>
+                    {relativeTime(item.time)}
+                  </span>
                 </span>
               </div>
             ))}
           </div>
         )}
-      </div>
-
-      {/* Quick actions */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        {[
-          { label: 'Room Availability', icon: '🏨', to: '/rooms?filter=available' },
-          { label: 'Search Customer', icon: '🔍', to: '/customers' },
-          { label: 'New Check-in', icon: '✅', to: '/checkins' },
-          { label: 'Outstanding Dues', icon: '⚠️', to: '/reports' },
-        ].map((a, i) => (
-          <button key={i} onClick={() => navigate(a.to)}
-            className="card hover:shadow-md cursor-pointer transition-all text-center py-6 border-2 border-transparent hover:border-gold/30">
-            <div className="text-3xl mb-2">{a.icon}</div>
-            <p className="text-sm font-medium text-navy">{a.label}</p>
-          </button>
-        ))}
       </div>
     </div>
   )

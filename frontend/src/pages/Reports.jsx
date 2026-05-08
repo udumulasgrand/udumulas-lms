@@ -91,7 +91,24 @@ export default function Reports() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `udumulas-${reportType}-${dateRange.from}-${dateRange.to}.${type === "excel" ? "xlsx" : "pdf"}`;
+      // R8e: friendlier filename for daily reports.
+      // Daily (from==to)  → "daily_report_07-May-2026.xlsx"
+      // Range            → "udumulas-revenue-2026-05-01-to-2026-05-07.xlsx"
+      const ext = type === "excel" ? "xlsx" : "pdf";
+      let fname;
+      if (dateRange.from === dateRange.to && dateRange.from) {
+        const d = new Date(dateRange.from + "T00:00:00");
+        if (!isNaN(d.getTime())) {
+          const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+          const pretty = `${String(d.getDate()).padStart(2,"0")}-${months[d.getMonth()]}-${d.getFullYear()}`;
+          fname = `daily_${reportType}_${pretty}.${ext}`;
+        } else {
+          fname = `udumulas-${reportType}-${dateRange.from}.${ext}`;
+        }
+      } else {
+        fname = `udumulas-${reportType}-${dateRange.from}-to-${dateRange.to}.${ext}`;
+      }
+      a.download = fname;
       a.click();
       URL.revokeObjectURL(url);
       toast.success(`${reportType.charAt(0).toUpperCase() + reportType.slice(1)} report downloaded!`);
