@@ -19,8 +19,8 @@ def room_to_dict(r: Room, include_active_checkin: bool = True):
             active_checkin = {
                 "checkin_id": ac.checkin_id,
                 "customer_id": ac.customer_id,
-                "customer_name": f"{ac.customer.first_name} {ac.customer.last_name}",
-                "customer_phone": ac.customer.phone,
+                "customer_name": f"{ac.customer.first_name} {ac.customer.last_name}" if ac.customer else "Unknown",
+                "customer_phone": ac.customer.phone if ac.customer else "N/A",
                 "checkin_datetime": ac.checkin_datetime.isoformat(),
                 "expected_checkout": ac.expected_checkout.isoformat() if ac.expected_checkout else None,
                 "deposit_amount": float(ac.deposit_amount),
