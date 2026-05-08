@@ -89,7 +89,7 @@ def list_rooms(
             rooms = db.query(Room).filter(Room.status == RoomStatus.occupied, Room.is_active == True).all()
             return [room_to_dict(r) for r in rooms
                     if any(ch.status == CheckinStatus.active and ch.expected_checkout
-                           and ch.expected_checkout <= now for ch in r.checkins)]
+                           and (datetime.combine(ch.expected_checkout, datetime.min.time()) if isinstance(ch.expected_checkout, date) and not isinstance(ch.expected_checkout, datetime) else ch.expected_checkout) <= now for ch in r.checkins)]
         else:
             query = query.filter(Room.status == status)
 
