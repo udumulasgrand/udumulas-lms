@@ -35,9 +35,14 @@ def room_to_dict(r: Room, include_active_checkin: bool = True):
     if ac and r.status == "occupied":
         exp_checkout = ac.expected_checkout
         if exp_checkout:
+            # If it's a date object (not datetime), convert it to datetime
+            if not isinstance(exp_checkout, datetime) and isinstance(exp_checkout, date):
+                exp_checkout = datetime.combine(exp_checkout, datetime.min.time())
+            
             # If Postgres returns a timezone-aware datetime, make it naive for comparison
-            if exp_checkout.tzinfo is not None:
+            if isinstance(exp_checkout, datetime) and exp_checkout.tzinfo is not None:
                 exp_checkout = exp_checkout.replace(tzinfo=None)
+                
             if exp_checkout <= datetime.now():
                 effective_status = "checkout_due"
 
