@@ -181,6 +181,14 @@ def seed_initial_data():
             logger.error(f"Failed to clean up data: {e}")
             db.rollback()
 
+        # Unlock admin account on startup if it exists
+        admin = db.query(User).filter(User.username == "admin").first()
+        if admin:
+            admin.failed_attempts = 0
+            admin.locked_until = None
+            db.commit()
+            logger.info("Unlocked admin account on startup.")
+
         db.commit()
     except Exception as e:
         db.rollback()
