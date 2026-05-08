@@ -3,6 +3,7 @@ import { Search, User, Star, Ban, Phone, MapPin, Calendar, ChevronRight, X, Shie
 import { api, customersAPI } from "../services/api";
 import { toast } from "react-toastify";
 import { useAuth } from "../context/AuthContext";
+import { formatDateTime, formatDate } from "../utils/datetime";
 
 import AddCustomerModal from "../components/customers/AddCustomerModal";
 
@@ -141,7 +142,7 @@ export default function Customers() {
             )}
           </div>
           <div className="flex gap-1 overflow-x-auto no-scrollbar">
-            {[["all", "All"], ["staying", "Staying"], ["vip", "VIP"], ["blacklisted", "Black"]].map(([val, label]) => (
+            {[["all", "All"], ["staying", "Staying"], ["vip", "VIP"], ["blacklisted", "Blacklisted"]].map(([val, label]) => (
               <button
                 key={val}
                 onClick={() => { setFilter(val); setPage(1); }}
@@ -303,9 +304,7 @@ export default function Customers() {
                     <div>
                       <p className="text-xs font-bold text-green-700 uppercase tracking-wider">Currently Occupying</p>
                       <p className="text-sm text-green-800 font-medium">
-                        Checked in on {new Date(selected.current_stay.checkin_datetime).toLocaleString("en-IN", { 
-                          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' 
-                        })}
+                        Checked in on {formatDateTime(selected.current_stay.checkin_datetime)}
                       </p>
                     </div>
                   </div>
@@ -324,7 +323,7 @@ export default function Customers() {
                 <DetailItem icon={<Shield size={14} />} label="ID Number" value={selected.id_number || "—"} />
                 <DetailItem icon={<MapPin size={14} />} label="City" value={selected.city || "—"} />
                 <DetailItem icon={<MapPin size={14} />} label="State" value={selected.state || "—"} />
-                <DetailItem icon={<Calendar size={14} />} label="First Visit" value={selected.created_at ? new Date(selected.created_at).toLocaleDateString("en-IN") : "—"} />
+                <DetailItem icon={<Calendar size={14} />} label="First Visit" value={selected.created_at ? formatDate(selected.created_at) : "—"} />
               </div>
 
               {selected.blacklisted && selected.blacklist_reason && (
@@ -389,10 +388,12 @@ export default function Customers() {
                         </div>
                         <div>
                           <p className="text-sm font-medium text-gray-800">
-                            {new Date(stay.checkin_datetime).toLocaleDateString("en-IN")} →{" "}
+                            {formatDateTime(stay.checkin_datetime)} →{" "}
                             {stay.actual_checkout
-                              ? new Date(stay.actual_checkout).toLocaleDateString("en-IN")
-                              : "Ongoing"}
+                              ? formatDateTime(stay.actual_checkout)
+                              : (stay.expected_checkout
+                                  ? `${formatDateTime(stay.expected_checkout)} (expected)`
+                                  : "Ongoing")}
                           </p>
                           <p className="text-xs text-gray-500">{stay.nights} night(s) · ₹{stay.tariff_per_night}/night</p>
                         </div>
@@ -538,9 +539,17 @@ function BlacklistButton({ customer, onToggle, loading }) {
 }
 
 function EditCustomerModal({ customer, onClose, onSuccess }) {
+  // Critical / ID-document fields are LOCKED once the guest has any check-in
+  // record on file. Reception staff can only update contact-info fields
+  // (email, address). Admin overrides could unlock these via a dedicated
+  // back-office screen — out of scope here.
+  const hasCheckedInBefore =
+    Boolean(customer.current_stay) || (customer.total_visits || 0) > 0;
+
   const [form, setForm] = useState({
     first_name: customer.first_name,
     last_name: customer.last_name,
+    phone: customer.phone,
     email: customer.email || "",
     nationality: customer.nationality || "Indian",
     gender: customer.gender || "",
@@ -548,6 +557,41 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
   });
   const [step, setStep] = useState('form');
   const [loading, setLoading] = useState(false);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+
+  // Track what actually changed compared to the original record so we can
+  // (a) ask before discarding edits and (b) only PUT the edited fields.
+  const dirty = (
+    form.first_name !== customer.first_name ||
+    form.last_name !== customer.last_name ||
+    form.phone !== customer.phone ||
+    form.email !== (customer.email || "") ||
+    form.nationality !== (customer.nationality || "Indian") ||
+    form.gender !== (customer.gender || "") ||
+    form.address !== (customer.address || "")
+  );
+
+  const attemptClose = () => {
+    if (loading) return;
+    if (dirty || step === 'preview') {
+      setShowCloseConfirm(true);
+    } else {
+      onClose();
+    }
+  };
+
+  // ESC closes the modal (asks if there are unsaved edits).
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        attemptClose();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, loading, step]);
 
   const handleReview = (e) => {
     e.preventDefault();
@@ -557,13 +601,13 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
   const processSubmit = async () => {
     setLoading(true);
     try {
-      const data = { 
-        ...form, 
-        gender: form.gender === "" ? null : form.gender 
-      };
-      await customersAPI.update(customer.customer_id, data);
+      // Only send fields that are actually editable for this guest.
+      const payload = hasCheckedInBefore
+        ? { email: form.email, address: form.address }
+        : { ...form, gender: form.gender === "" ? null : form.gender };
+      await customersAPI.update(customer.customer_id, payload);
       toast.success("Guest details updated");
-      onSuccess({ ...customer, ...data });
+      onSuccess({ ...customer, ...payload });
     } catch {
       toast.error("Update failed");
     } finally {
@@ -571,63 +615,146 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
     }
   };
 
+  // Helper to render a locked / editable input row consistently.
+  const lockedNote = (
+    <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
+      <Shield size={9} /> Locked
+    </span>
+  );
+
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4">
-      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-        <div className="bg-navy text-white px-6 py-4 flex items-center justify-between">
+    <div
+      className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4"
+      onClick={(e) => e.target === e.currentTarget && attemptClose()}
+    >
+      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+        {/* Sticky header so the close button is always reachable. */}
+        <div className="bg-navy text-white px-6 py-4 flex items-center justify-between flex-shrink-0">
           <h3 className="font-playfair text-lg font-bold">
             {step === 'form' ? 'Edit Guest Details' : 'Review Changes'}
           </h3>
-          <button onClick={onClose} className="text-white/70 hover:text-white"><X size={18} /></button>
+          <button
+            type="button"
+            onClick={attemptClose}
+            aria-label="Close"
+            title="Close (Esc)"
+            className="text-white/70 hover:text-white hover:bg-white/10 rounded-full p-1.5 transition-colors"
+          >
+            <X size={18} />
+          </button>
         </div>
-        
+
+        <div className="overflow-y-auto flex-1">
         {step === 'form' ? (
         <form onSubmit={handleReview} className="p-6 space-y-4">
+          {hasCheckedInBefore && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2">
+              <AlertTriangle size={16} className="text-amber-600 mt-0.5 flex-shrink-0" />
+              <div>
+                <p className="text-xs font-bold text-amber-800">
+                  Guest has check-in records on file
+                </p>
+                <p className="text-[11px] text-amber-700 mt-0.5">
+                  Identity fields (name, phone, gender, nationality) are locked to keep
+                  them in sync with past invoices. You may
+                  still update contact details (email, address).
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">First Name</label>
+              <label className="text-xs font-bold text-gray-500 uppercase">
+                First Name {hasCheckedInBefore && lockedNote}
+              </label>
               <input
                 type="text"
                 required
-                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                disabled={hasCheckedInBefore}
+                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
+                  hasCheckedInBefore
+                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
+                    : 'focus:outline-none focus:border-gold'
+                }`}
                 value={form.first_name}
                 onChange={e => setForm({ ...form, first_name: e.target.value })}
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">Last Name</label>
+              <label className="text-xs font-bold text-gray-500 uppercase">
+                Last Name {hasCheckedInBefore && lockedNote}
+              </label>
               <input
                 type="text"
                 required
-                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                disabled={hasCheckedInBefore}
+                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
+                  hasCheckedInBefore
+                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
+                    : 'focus:outline-none focus:border-gold'
+                }`}
                 value={form.last_name}
                 onChange={e => setForm({ ...form, last_name: e.target.value })}
               />
             </div>
           </div>
-          <div>
-            <label className="text-xs font-bold text-gray-500 uppercase">Email</label>
-            <input
-              type="email"
-              className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
-              value={form.email}
-              onChange={e => setForm({ ...form, email: e.target.value })}
-            />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">
+                Phone {hasCheckedInBefore && lockedNote}
+              </label>
+              <input
+                type="tel"
+                required
+                disabled={hasCheckedInBefore}
+                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
+                  hasCheckedInBefore
+                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
+                    : 'focus:outline-none focus:border-gold'
+                }`}
+                value={form.phone}
+                onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, '') })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase">Email</label>
+              <input
+                type="email"
+                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                value={form.email}
+                onChange={e => setForm({ ...form, email: e.target.value })}
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">Nationality</label>
+              <label className="text-xs font-bold text-gray-500 uppercase">
+                Nationality {hasCheckedInBefore && lockedNote}
+              </label>
               <input
                 type="text"
-                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                disabled={hasCheckedInBefore}
+                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
+                  hasCheckedInBefore
+                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
+                    : 'focus:outline-none focus:border-gold'
+                }`}
                 value={form.nationality}
                 onChange={e => setForm({ ...form, nationality: e.target.value })}
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase">Gender</label>
+              <label className="text-xs font-bold text-gray-500 uppercase">
+                Gender {hasCheckedInBefore && lockedNote}
+              </label>
               <select
-                className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:border-gold text-sm"
+                disabled={hasCheckedInBefore}
+                className={`w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm ${
+                  hasCheckedInBefore
+                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
+                    : 'focus:outline-none focus:border-gold'
+                }`}
                 value={form.gender}
                 onChange={e => setForm({ ...form, gender: e.target.value })}
               >
@@ -648,11 +775,24 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
             />
           </div>
           <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">Cancel</button>
-            <button type="submit" className="flex-1 py-2.5 bg-navy text-white rounded-xl text-sm font-bold hover:bg-navy/90 transition-colors">
+            <button
+              type="button"
+              onClick={attemptClose}
+              className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!dirty}
+              className="flex-1 py-2.5 bg-navy text-white rounded-xl text-sm font-bold hover:bg-navy/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
               Review Changes ➔
             </button>
           </div>
+          <p className="text-[10px] text-gray-400 text-center -mt-1">
+            Tip: Press <kbd className="px-1 py-0.5 bg-gray-100 border rounded">Esc</kbd> or click outside to close.
+          </p>
         </form>
         ) : (
         <div className="p-6 space-y-5">
@@ -662,6 +802,10 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
               <div>
                 <p className="text-xs text-gray-400">Name</p>
                 <p className="text-sm font-semibold text-gray-800">{form.first_name} {form.last_name}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-400">Phone</p>
+                <p className="text-sm font-semibold text-gray-800">{form.phone}</p>
               </div>
               <div>
                 <p className="text-xs text-gray-400">Email</p>
@@ -682,6 +826,12 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
                 <p className="text-sm font-semibold text-gray-800">{form.address}</p>
               </div>
             )}
+            {hasCheckedInBefore && (
+              <p className="text-[11px] text-amber-700 pt-2 border-t border-gray-200">
+                Only contact info (email, address) will actually be updated.
+                Identity fields are locked.
+              </p>
+            )}
           </div>
           <div className="flex gap-3">
             <button type="button" onClick={() => setStep('form')} disabled={loading} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">
@@ -693,7 +843,38 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
           </div>
         </div>
         )}
+        </div>
       </div>
+
+      {showCloseConfirm && (
+        <div
+          className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+            <h3 className="font-playfair text-lg font-bold text-navy">Discard changes?</h3>
+            <p className="text-sm text-gray-600 mt-2">
+              Your edits to this guest profile will be lost. Close anyway?
+            </p>
+            <div className="flex gap-3 mt-5">
+              <button
+                type="button"
+                onClick={() => setShowCloseConfirm(false)}
+                className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50"
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowCloseConfirm(false); onClose(); }}
+                className="flex-1 py-2.5 bg-red-600 text-white rounded-xl text-sm font-bold hover:bg-red-700"
+              >
+                Discard &amp; Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

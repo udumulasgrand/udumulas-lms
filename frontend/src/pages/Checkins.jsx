@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Search, LogOut, Calendar, Clock, User, RefreshCw, Filter, Eye, AlertCircle, X, Download } from "lucide-react";
 import { api } from "../services/api";
 import { toast } from "react-toastify";
 import CheckinModal from "../components/checkins/CheckinModal";
+import { formatDateTime } from "../utils/datetime";
 
 export default function Checkins() {
+  const navigate = useNavigate();
   const [checkins, setCheckins] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("active"); // active, all, overdue
@@ -49,6 +51,15 @@ export default function Checkins() {
   const location = useLocation();
   const [initialRoom, setInitialRoom] = useState(null);
 
+  // Honour ?status=... in the URL (used by the Dashboard "Overdue" tile).
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const urlStatus = params.get("status");
+    if (urlStatus && ["active", "overdue", "all", "checked_out", "cancelled"].includes(urlStatus)) {
+      setTab(urlStatus);
+    }
+  }, [location.search]);
+
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const roomNum = params.get("room");
@@ -59,7 +70,7 @@ export default function Checkins() {
         if (r) {
           setInitialRoom(r);
           setShowCheckinModal(true);
-          window.history.replaceState({}, document.title, window.location.pathname);
+          navigate(window.location.pathname, { replace: true });
         } else {
           toast.info(`Room ${roomNum} is not currently available for check-in.`);
         }
@@ -129,7 +140,13 @@ export default function Checkins() {
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-3 sm:p-4">
         <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-center justify-between">
           <div className="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto no-scrollbar">
-            {[{ key: "active", label: "Active" }, { key: "overdue", label: "Overdue" }, { key: "all", label: "All Records" }].map(t => (
+            {[
+              { key: "active", label: "Active" },
+              { key: "overdue", label: "Overdue" },
+              { key: "checked_out", label: "Checked Out" },
+              { key: "cancelled", label: "Cancelled" },
+              { key: "all", label: "All Records" }
+            ].map(t => (
               <button key={t.key} onClick={() => { setTab(t.key); setPage(1); }}
                 className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-all ${tab === t.key ? "bg-white text-navy shadow-sm" : "text-gray-600 hover:text-gray-800"}`}>
                 {t.label} {t.key === "overdue" && <span className="ml-1.5 bg-red-500 text-white text-[10px] rounded-full px-1.5 py-0.5">!</span>}
@@ -165,8 +182,11 @@ export default function Checkins() {
                     <span className="bg-navy/10 text-navy text-xs font-bold px-2 py-1 rounded-lg">Rm {c.room_number}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div><p className="text-gray-400">In</p><p className="font-medium">{new Date(c.checkin_datetime).toLocaleDateString("en-IN")}</p></div>
+                    <div><p className="text-gray-400">In</p><p className="font-medium">{formatDateTime(c.checkin_datetime)}</p></div>
                     <div><p className="text-gray-400">Tariff</p><p className="font-medium">₹{c.tariff_per_night?.toLocaleString("en-IN")}</p></div>
+                    {c.expected_checkout && (
+                      <div className="col-span-2"><p className="text-gray-400">Expected Out</p><p className="font-medium">{formatDateTime(c.expected_checkout)}</p></div>
+                    )}
                   </div>
                   <div className="flex items-center justify-between pt-1">
                     <StatusBadge status={c.status} isOverdue={isOverdue} />
@@ -204,8 +224,8 @@ export default function Checkins() {
                   </td>
                   <td className="px-6 py-4"><span className="bg-navy/10 text-navy text-sm font-bold px-2.5 py-1 rounded-lg">{c.room_number}</span></td>
                   <td className="px-6 py-4 text-xs text-gray-600">
-                    <div>In: {new Date(c.checkin_datetime).toLocaleDateString("en-IN")}</div>
-                    <div>Out: {c.expected_checkout ? new Date(c.expected_checkout).toLocaleDateString("en-IN") : "—"}</div>
+                    <div>In: {formatDateTime(c.checkin_datetime)}</div>
+                    <div>Out: {c.expected_checkout ? formatDateTime(c.expected_checkout) : "—"}</div>
                   </td>
                   <td className="px-6 py-4"><StatusBadge status={c.status} isOverdue={c.expected_checkout && new Date(c.expected_checkout) < new Date() && c.status === "active"} /></td>
                   <td className="px-6 py-4">
@@ -289,8 +309,8 @@ function CheckinDetailModal({ checkin, onClose }) {
           <Info label="Phone" value={checkin.customer?.phone} />
           <Info label="Room" value={checkin.room_number} />
           <Info label="Tariff" value={`₹${checkin.tariff_per_night}`} />
-          <Info label="Check-in" value={new Date(checkin.checkin_datetime).toLocaleString("en-IN")} />
-          <Info label="Expected Out" value={checkin.expected_checkout ? new Date(checkin.expected_checkout).toLocaleDateString("en-IN") : "Open"} />
+          <Info label="Check-in" value={formatDateTime(checkin.checkin_datetime)} />
+          <Info label="Expected Out" value={checkin.expected_checkout ? formatDateTime(checkin.expected_checkout) : "Open"} />
         </div>
       </div>
     </div>

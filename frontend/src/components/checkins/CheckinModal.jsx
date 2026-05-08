@@ -1,7 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { checkinsAPI, customersAPI, roomsAPI } from '../../services/api'
 import { toast } from 'react-toastify'
-import { X, Upload, Search, Star, AlertTriangle } from 'lucide-react'
+import { X, Upload, Star } from 'lucide-react'
+import {
+  formatDateTime,
+  toDateTimeLocalInput,
+  defaultExpectedCheckout,
+  nightsBetween,
+  hoursBetween,
+} from '../../utils/datetime'
 
 const ID_TYPES = [
   { value: 'aadhar', label: 'Aadhar Card', placeholder: '12-digit number', pattern: /^\d{12}$/ },
@@ -12,15 +19,14 @@ const ID_TYPES = [
 ]
 
 export default function CheckinModal({ room, onClose, onSuccess }) {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
-
+  // Default expected checkout = check-in time + 24 hours (lodge convention)
   const [form, setForm] = useState({
     first_name: '', last_name: '', phone: '', email: '', address: '',
     id_type: 'aadhar', id_number: '',
     members_count: 1, deposit_amount: 500,
-    expected_checkout: tomorrowStr, special_notes: '',
+    checkin_datetime: toDateTimeLocalInput(new Date()),
+    expected_checkout: defaultExpectedCheckout(),
+    special_notes: '',
     nationality: 'Indian', gender: '',
     sms_alert_preference: 'yes',
     payment_mode: 'cash',
@@ -34,7 +40,22 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
   const [returningGuest, setReturningGuest] = useState(null)
   const [availableRooms, setAvailableRooms] = useState([])
   const [errors, setErrors] = useState({})
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false)
   const phoneRef = useRef()
+
+  // ── ESC-key handling ─────────────────────────────────────────────────
+  // ESC closes the modal (with confirmation if user has typed anything).
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        attemptClose()
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, loading, step, returningGuest])
 
   useEffect(() => {
     roomsAPI.available().then(res => setAvailableRooms(res.data)).catch(() => {})
@@ -42,10 +63,10 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
 
   useEffect(() => {
     if (room) {
-      setForm(f => ({ 
-        ...f, 
-        room_id: String(room.room_id), 
-        deposit_amount: room.base_tariff || 500 
+      setForm(f => ({
+        ...f,
+        room_id: String(room.room_id),
+        deposit_amount: room.base_tariff || 500
       }))
     }
   }, [room])
@@ -85,6 +106,29 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
     }))
   }
 
+  const isFormDirty = () => {
+    // Returning-guest auto-fill doesn't count as "dirty".
+    if (returningGuest) return false
+    return Boolean(
+      form.first_name || form.last_name || form.phone ||
+      form.email    || form.address    || form.id_number ||
+      form.special_notes
+    )
+  }
+
+  const attemptClose = () => {
+    if (loading) return
+    if (showCloseConfirm) {
+      setShowCloseConfirm(false)
+      return
+    }
+    if (step === 'preview' || isFormDirty()) {
+      setShowCloseConfirm(true)
+    } else {
+      onClose()
+    }
+  }
+
   const validate = () => {
     const errs = {}
     if (!form.first_name || form.first_name.length < 2) errs.first_name = 'Min 2 characters'
@@ -98,6 +142,14 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
       if (idDef && !idDef.pattern.test(form.id_number.toUpperCase()))
         errs.id_number = `Invalid ${idDef.label} format`
     }
+    if (!form.checkin_datetime) {
+      errs.checkin_datetime = 'Required'
+    }
+    if (!form.expected_checkout) {
+      errs.expected_checkout = 'Required'
+    } else if (form.checkin_datetime && hoursBetween(form.checkin_datetime, form.expected_checkout) < 1) {
+      errs.expected_checkout = 'Checkout must be at least 1 hour after checkin'
+    }
     if (form.deposit_amount < 0) errs.deposit_amount = 'Cannot be negative'
     if (form.members_count < 1) errs.members_count = 'At least 1 member'
     setErrors(errs)
@@ -106,7 +158,10 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
 
   const handleReview = (e) => {
     e.preventDefault()
-    if (!validate()) return
+    if (!validate()) {
+      toast.error('Please fix the highlighted fields')
+      return
+    }
     setStep('preview')
   }
 
@@ -132,22 +187,39 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
 
   const selectedRoom = room || availableRooms.find(r => r.room_id === parseInt(form.room_id))
 
+  // ── Min datetime for the picker = now ────────────────────────────────
+  const minDateTime = toDateTimeLocalInput(new Date())
+
+  const computedNights = form.checkin_datetime && form.expected_checkout
+    ? nightsBetween(form.checkin_datetime, form.expected_checkout)
+    : 0
+
   return (
-    <div className="modal-backdrop" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div
+      className="modal-backdrop"
+      onClick={(e) => e.target === e.currentTarget && attemptClose()}
+    >
       <div className="modal-box">
-        {/* Header */}
-        <div className="bg-navy p-6 flex items-center justify-between rounded-t-2xl">
-          <div>
+        {/* Header — sticky so the close button is always reachable while scrolling. */}
+        <div className="bg-navy p-6 flex items-center justify-between rounded-t-2xl sticky top-0 z-20">
+          <div className="min-w-0">
             <h2 className="font-display text-xl text-gold font-bold">
               {step === 'form' ? 'New Check-in' : 'Review Check-in'}
             </h2>
             {selectedRoom && (
-              <p className="text-white/70 text-sm mt-0.5">
-                Room {selectedRoom.room_number} · {selectedRoom.room_type?.replace('_',' ').toUpperCase()} · ₹{selectedRoom.base_tariff}/night
+              <p className="text-white/70 text-sm mt-0.5 truncate">
+                Room {selectedRoom.room_number} · {selectedRoom.room_type?.replace('_', ' ').toUpperCase()} · ₹{selectedRoom.base_tariff}/night
               </p>
             )}
           </div>
-          <button onClick={onClose} className="text-white/60 hover:text-white transition-colors">
+          <button
+            type="button"
+            onClick={attemptClose}
+            disabled={loading}
+            aria-label="Close"
+            title="Close (Esc)"
+            className="text-white/70 hover:text-white hover:bg-white/10 rounded-full p-1.5 transition-colors disabled:opacity-50"
+          >
             <X size={20} />
           </button>
         </div>
@@ -171,22 +243,22 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
           {/* Room selection (if no room pre-selected) */}
           <div>
             <label className="label">Room *</label>
-            <select 
+            <select
               disabled={!!room}
               className={`input-field ${errors.room_id ? 'border-red-400' : ''} ${!!room ? 'bg-gray-100' : ''}`}
-              value={form.room_id} 
+              value={form.room_id}
               onChange={e => setForm({ ...form, room_id: e.target.value })}
             >
               <option value="">Select a room...</option>
               {/* Ensure pre-selected room is in the list even if availableRooms hasn't loaded */}
               {room && !availableRooms.find(r => r.room_id === room.room_id) && (
                 <option key={room.room_id} value={room.room_id}>
-                  Room {room.room_number} - {room.room_type?.replace('_',' ')}
+                  Room {room.room_number} - {room.room_type?.replace('_', ' ')}
                 </option>
               )}
               {availableRooms.map(r => (
                 <option key={r.room_id} value={r.room_id}>
-                  Room {r.room_number} - {r.room_type?.replace('_',' ')} - ₹{r.base_tariff}/night
+                  Room {r.room_number} - {r.room_type?.replace('_', ' ')} - ₹{r.base_tariff}/night
                 </option>
               ))}
             </select>
@@ -287,17 +359,49 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
 
           {/* Dates & Deposit */}
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">Expected Checkout</label>
-              <input type="date" className="input-field"
-                min={new Date().toISOString().split('T')[0]}
-                value={form.expected_checkout}
-                onChange={e => setForm({ ...form, expected_checkout: e.target.value })} />
-              {form.expected_checkout && (
+            <div className="col-span-2 grid grid-cols-2 gap-3">
+              <div>
+                <label className="label">
+                  Check-in Date & Time *
+                </label>
+                <input
+                  type="datetime-local"
+                  className={`input-field ${errors.checkin_datetime ? 'border-red-400' : ''}`}
+                  step="900" /* 15-minute increments */
+                  value={form.checkin_datetime}
+                  onChange={e => setForm({ ...form, checkin_datetime: e.target.value })}
+                />
+                {errors.checkin_datetime && (
+                  <p className="text-red-500 text-xs mt-1">{errors.checkin_datetime}</p>
+                )}
+              </div>
+              <div>
+                <label className="label">
+                  Expected Checkout * <span className="text-gray-400 font-normal">(date &amp; time)</span>
+                </label>
+                <input
+                  type="datetime-local"
+                  className={`input-field ${errors.expected_checkout ? 'border-red-400' : ''}`}
+                  step="900" /* 15-minute increments */
+                  value={form.expected_checkout}
+                  onChange={e => setForm({ ...form, expected_checkout: e.target.value })}
+                />
+                {errors.expected_checkout && (
+                  <p className="text-red-500 text-xs mt-1">{errors.expected_checkout}</p>
+                )}
+              </div>
+            </div>
+            <div className="col-span-2">
+              {form.expected_checkout && form.checkin_datetime && !errors.expected_checkout && !errors.checkin_datetime && (
                 <p className="text-[10px] text-navy font-bold mt-1 uppercase">
-                  Duration: {Math.max(1, Math.ceil((new Date(form.expected_checkout) - new Date()) / 86400000))} nights
+                  Duration: {computedNights} night{computedNights !== 1 ? 's' : ''}
+                  {' · '}
+                  Checkout: {formatDateTime(form.expected_checkout)}
                 </p>
               )}
+              <p className="text-[10px] text-gray-400 mt-0.5">
+                Lodge tariff is calculated on a 24-hour basis.
+              </p>
             </div>
             <div>
               <label className="label">Deposit Amount (₹) *</label>
@@ -366,11 +470,16 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
           </div>
 
           <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="btn-outline flex-1">Cancel</button>
+            <button type="button" onClick={attemptClose} className="btn-outline flex-1">
+              Cancel
+            </button>
             <button type="submit" className="btn-primary flex-1 flex items-center justify-center gap-2">
               Review Details ➔
             </button>
           </div>
+          <p className="text-[10px] text-gray-400 text-center -mt-2">
+            Tip: Press <kbd className="px-1 py-0.5 bg-gray-100 border rounded">Esc</kbd> or click outside to close.
+          </p>
         </form>
         ) : (
         <div className="p-6 space-y-6">
@@ -380,7 +489,7 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
               <p className="font-bold text-navy text-lg">{form.first_name} {form.last_name}</p>
               <p className="text-sm text-gray-600">{form.phone} {form.email ? `· ${form.email}` : ''}</p>
             </div>
-            
+
             <div className="grid grid-cols-2 gap-4 pt-3 border-t border-gray-200">
               <div>
                 <p className="text-xs text-gray-500">ID Proof</p>
@@ -398,8 +507,19 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
                 <p className="text-sm font-semibold">{selectedRoom?.room_number}</p>
               </div>
               <div>
+                <p className="text-xs text-gray-500">Check-in</p>
+                <p className="text-sm font-semibold">{formatDateTime(form.checkin_datetime)}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-gray-200">
+              <div>
+                <p className="text-xs text-gray-500">Stay Duration</p>
+                <p className="text-sm font-semibold">{computedNights} night{computedNights !== 1 ? 's' : ''}</p>
+              </div>
+              <div>
                 <p className="text-xs text-gray-500">Expected Checkout</p>
-                <p className="text-sm font-semibold">{form.expected_checkout || 'Not specified'}</p>
+                <p className="text-sm font-semibold">{formatDateTime(form.expected_checkout)}</p>
               </div>
             </div>
 
@@ -408,18 +528,28 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
                 <p className="text-xs text-gray-500">Advance Deposit</p>
                 <p className="text-sm font-semibold text-green-700">₹{form.deposit_amount} ({form.payment_mode})</p>
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-gray-200">
               <div>
                 <p className="text-xs text-gray-500">SMS Alerts</p>
                 <p className="text-sm font-semibold">{form.sms_alert_preference === 'yes' ? 'Enabled' : 'Disabled'}</p>
               </div>
+              <div>
+                <p className="text-xs text-gray-500">Nationality</p>
+                <p className="text-sm font-semibold">{form.nationality}</p>
+              </div>
             </div>
           </div>
 
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <button type="button" onClick={() => setStep('form')} disabled={loading} className="btn-outline flex-1">
               ← Back to Edit
             </button>
-            <button type="button" onClick={processCheckin} disabled={loading} className="btn-primary flex-1 flex items-center justify-center gap-2">
+            <button type="button" onClick={attemptClose} disabled={loading} className="btn-outline flex-1 text-red-600 border-red-200 hover:bg-red-50">
+              Cancel
+            </button>
+            <button type="button" onClick={processCheckin} disabled={loading} className="btn-primary flex-[2] flex items-center justify-center gap-2">
               {loading ? (
                 <>
                   <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -431,6 +561,39 @@ export default function CheckinModal({ room, onClose, onSuccess }) {
         </div>
         )}
       </div>
+
+      {/* Confirmation when there is unsaved data */}
+      {showCloseConfirm && (
+        <div
+          className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4"
+          onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+            <h3 className="font-display text-lg font-bold text-navy">
+              Discard check-in?
+            </h3>
+            <p className="text-sm text-gray-600 mt-2">
+              You have entered guest details that will be lost. Close anyway?
+            </p>
+            <div className="flex gap-3 mt-5">
+              <button
+                type="button"
+                onClick={() => setShowCloseConfirm(false)}
+                className="btn-outline flex-1"
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowCloseConfirm(false); onClose(); }}
+                className="btn-danger flex-1"
+              >
+                Discard &amp; Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

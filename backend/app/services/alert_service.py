@@ -176,7 +176,7 @@ def build_checkin_email(hotel_name: str, customer: Customer, room: Room,
             <tr><td style="padding:8px 0;color:#666">Check-in</td>
                 <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkin.checkin_datetime.strftime('%d %b %Y, %I:%M %p')}</td></tr>
             <tr><td style="padding:8px 0;color:#666">Expected Checkout</td>
-                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkin.expected_checkout.strftime('%d %b %Y') if checkin.expected_checkout else 'Not specified'}</td></tr>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkin.expected_checkout.strftime('%d %b %Y, %I:%M %p') if checkin.expected_checkout else 'Not specified'}</td></tr>
             <tr><td style="padding:8px 0;color:#666">Guests</td>
                 <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkin.members_count}</td></tr>
             <tr><td style="padding:8px 0;color:#666">Deposit Paid</td>

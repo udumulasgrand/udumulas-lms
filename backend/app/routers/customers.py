@@ -31,10 +31,17 @@ class CustomerCreate(BaseModel):
             raise ValueError("Phone must be exactly 10 digits")
         return v
 
+    @validator("gender", "email", "address", "nationality")
+    def empty_to_none(cls, v):
+        if v == "":
+            return None
+        return v
+
 
 class CustomerUpdate(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
+    phone: Optional[str] = None
     email: Optional[str] = None
     address: Optional[str] = None
     id_type: Optional[str] = None
@@ -45,6 +52,12 @@ class CustomerUpdate(BaseModel):
     is_vip: Optional[bool] = None
     blacklisted: Optional[bool] = None
     blacklist_reason: Optional[str] = None
+
+    @validator("gender", "email", "address", "nationality")
+    def empty_to_none(cls, v):
+        if v == "":
+            return None
+        return v
 
 
 def customer_to_dict(c: Customer, include_history: bool = False):

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { X, User, Phone, MapPin, CreditCard, Calendar, Clock, LogOut, FileText, AlertCircle, RefreshCw } from "lucide-react";
 import { api } from "../../services/api";
 import { toast } from "react-toastify";
+import { formatDateTime, nightsBetween } from "../../utils/datetime";
 
 export default function RoomDetailModal({ room, onClose, onCheckout }) {
   const [checkin, setCheckin] = useState(null);
@@ -18,6 +19,19 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
   useEffect(() => {
     fetchCheckinDetails();
   }, [room]);
+
+  // ESC closes the modal (unless we're mid-checkout, to prevent data loss).
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.key === 'Escape' && !checkingOut) {
+        e.stopPropagation();
+        if (showConfirm) setShowConfirm(false);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [checkingOut, showConfirm, onClose]);
 
   const fetchCheckinDetails = async () => {
     try {
@@ -48,14 +62,18 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
     }
   };
 
+  // Lodge stays are billed on a 24-hour basis (see utils/datetime.nightsBetween).
   const nights = checkin
-    ? Math.max(1, Math.ceil((new Date() - new Date(checkin.checkin_datetime)) / 86400000))
+    ? nightsBetween(checkin.checkin_datetime, new Date())
     : 0;
 
   const estimatedAmount = checkin ? nights * checkin.tariff_per_night : 0;
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+    <div
+      className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
+      onClick={(e) => e.target === e.currentTarget && !checkingOut && onClose()}
+    >
       <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="bg-navy text-white px-6 py-4 flex items-center justify-between">
@@ -63,7 +81,14 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
             <h2 className="font-playfair text-xl font-bold">Room {room.room_number}</h2>
             <p className="text-sm text-white/70">{room.room_type?.replace('_', ' ').toUpperCase()} · Floor {room.floor}</p>
           </div>
-          <button onClick={onClose} className="text-white/70 hover:text-white transition-colors">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={checkingOut}
+            aria-label="Close"
+            title="Close (Esc)"
+            className="text-white/70 hover:text-white hover:bg-white/10 rounded-full p-1.5 transition-colors disabled:opacity-50"
+          >
             <X size={20} />
           </button>
         </div>
@@ -108,8 +133,8 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
               <div className="bg-gray-50 rounded-xl p-4 space-y-3 border border-gray-100">
                 <h3 className="font-semibold text-navy text-xs uppercase tracking-wider">Stay Details</h3>
                 <div className="grid grid-cols-2 gap-3">
-                  <InfoRow icon={<Calendar size={14} />} label="Check-in" value={new Date(checkin.checkin_datetime).toLocaleString("en-IN")} />
-                  <InfoRow icon={<Calendar size={14} />} label="Expected Out" value={checkin.expected_checkout ? new Date(checkin.expected_checkout).toLocaleDateString("en-IN") : "Open"} />
+                  <InfoRow icon={<Calendar size={14} />} label="Check-in" value={formatDateTime(checkin.checkin_datetime)} />
+                  <InfoRow icon={<Calendar size={14} />} label="Expected Out" value={checkin.expected_checkout ? formatDateTime(checkin.expected_checkout) : "Open"} />
                   <InfoRow icon={<Clock size={14} />} label="Stay Duration" value={`${nights} night${nights > 1 ? "s" : ""}`} />
                   <InfoRow icon={<FileText size={14} />} label="Active Tariff" value={`₹${checkin.tariff_per_night?.toLocaleString("en-IN")}`} />
                 </div>

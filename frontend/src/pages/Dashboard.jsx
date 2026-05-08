@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { reportsAPI } from '../services/api'
 import { useSettings } from '../context/SettingsContext'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts'
-import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap } from 'lucide-react'
+import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap, Ban, Wrench } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
 
@@ -39,15 +39,19 @@ export default function Dashboard() {
 
   const kpis = data?.kpis || {}
 
+  // Order matters — keep status-related cards (available / occupied / blocked /
+  // maintenance) grouped so the Dashboard mirrors the Room Management legend.
   const kpiCards = [
     { label: 'Total Rooms', value: kpis.total_rooms, icon: BedDouble, color: 'text-blue-600', bg: 'bg-blue-50' },
     { label: 'Available', value: kpis.available_rooms, icon: DoorOpen, color: 'text-green-600', bg: 'bg-green-50', onClick: () => navigate('/rooms?filter=available') },
     { label: 'Occupied', value: kpis.occupied_rooms, icon: Users, color: 'text-red-600', bg: 'bg-red-50', onClick: () => navigate('/rooms?filter=occupied') },
+    { label: 'Blocked', value: kpis.blocked_rooms ?? 0, icon: Ban, color: 'text-gray-600', bg: 'bg-gray-100', onClick: () => navigate('/rooms?filter=blocked') },
+    { label: 'Maintenance', value: kpis.maintenance_rooms ?? 0, icon: Wrench, color: 'text-amber-700', bg: 'bg-amber-50', onClick: () => navigate('/rooms?filter=maintenance') },
     { label: 'Due Checkout', value: kpis.due_checkout_today, icon: Clock, color: 'text-orange-600', bg: 'bg-orange-50', onClick: () => navigate('/rooms?filter=checkout_due') },
     { label: 'Total Guests', value: kpis.total_customers, icon: Users, color: 'text-purple-600', bg: 'bg-purple-50', onClick: () => navigate('/customers') },
     { label: "Today's Revenue", value: `₹${(kpis.today_revenue || 0).toLocaleString('en-IN')}`, icon: DollarSign, color: 'text-gold', bg: 'bg-amber-50' },
     { label: 'Occupancy %', value: `${kpis.occupancy_rate || 0}%`, icon: TrendingUp, color: 'text-indigo-600', bg: 'bg-indigo-50' },
-    { label: 'Overdue', value: kpis.overdue_count, icon: AlertCircle, color: 'text-red-700', bg: 'bg-red-50', alert: kpis.overdue_count > 0 },
+    { label: 'Overdue', value: kpis.overdue_count, icon: AlertCircle, color: 'text-red-700', bg: 'bg-red-50', alert: kpis.overdue_count > 0, onClick: () => navigate('/checkins?status=overdue') },
   ]
 
   const roomTypeLabels = {
@@ -96,13 +100,16 @@ export default function Dashboard() {
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={(data?.room_breakdown || []).map(r => ({
               name: roomTypeLabels[r.room_type] || r.room_type,
-              Available: r.available, Occupied: r.occupied
+              Available: r.available, Occupied: r.occupied,
+              Blocked: r.blocked, Maintenance: r.maintenance
             }))}>
               <XAxis dataKey="name" tick={{ fontSize: 11 }} />
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip />
               <Bar dataKey="Available" fill="#2E7D32" radius={[4,4,0,0]} />
               <Bar dataKey="Occupied" fill="#C62828" radius={[4,4,0,0]} />
+              <Bar dataKey="Blocked" fill="#757575" radius={[4,4,0,0]} />
+              <Bar dataKey="Maintenance" fill="#FF8F00" radius={[4,4,0,0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -116,7 +123,8 @@ export default function Dashboard() {
                 <Pie data={[
                   { name: 'Available', value: kpis.available_rooms },
                   { name: 'Occupied', value: kpis.occupied_rooms },
-                  { name: 'Other', value: kpis.total_rooms - kpis.available_rooms - kpis.occupied_rooms }
+                  { name: 'Blocked', value: kpis.blocked_rooms },
+                  { name: 'Maintenance', value: kpis.maintenance_rooms }
                 ].filter(d => d.value > 0)}
                   cx="50%" cy="50%" outerRadius={80} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
                   {COLORS.map((color, i) => <Cell key={i} fill={color} />)}

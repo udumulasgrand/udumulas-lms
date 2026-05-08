@@ -116,23 +116,38 @@ def get_room_type_stats(from_date: Optional[str] = None, to_date: Optional[str] 
 @router.get("/dashboard")
 def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     today = date.today()
+    now = datetime.now()
 
     total_rooms = db.query(Room).filter(Room.is_active == True).count()
     available_rooms = db.query(Room).filter(
         Room.status == RoomStatus.available, Room.is_active == True
     ).count()
     occupied_rooms = db.query(Checkin).filter(Checkin.status == CheckinStatus.active).count()
+    # Blocked / maintenance counts so the Dashboard matches the Room Management
+    # legend instead of silently hiding those rooms.
+    blocked_rooms = db.query(Room).filter(
+        Room.status == RoomStatus.blocked, Room.is_active == True
+    ).count()
+    maintenance_rooms = db.query(Room).filter(
+        Room.status == RoomStatus.maintenance, Room.is_active == True
+    ).count()
+    # "Due checkout today" = active stays whose expected checkout falls today
+    # (any time during the day).
+    today_start = datetime.combine(today, datetime.min.time())
+    today_end = datetime.combine(today, datetime.max.time())
     due_checkout = db.query(Checkin).filter(
         Checkin.status == CheckinStatus.active,
-        Checkin.expected_checkout == today
+        Checkin.expected_checkout >= today_start,
+        Checkin.expected_checkout <= today_end,
     ).count()
     total_customers = db.query(Customer).filter(Customer.is_active == True).count()
     today_revenue = db.query(func.sum(Invoice.total_amount)).filter(
         cast(Invoice.created_at, Date) == today
     ).scalar() or 0
+    # Overdue = active stays whose expected checkout *time* has passed.
     overdue_count = db.query(Checkin).filter(
         Checkin.status == CheckinStatus.active,
-        Checkin.expected_checkout < today,
+        Checkin.expected_checkout < now,
         Checkin.expected_checkout.isnot(None)
     ).count()
 
@@ -170,13 +185,17 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
         Room.room_type,
         func.count(Room.room_id).label("total"),
         func.sum(case((Room.status == RoomStatus.available, 1), else_=0)).label("available"),
-        func.sum(case((Room.status == RoomStatus.occupied, 1), else_=0)).label("occupied")
+        func.sum(case((Room.status == RoomStatus.occupied, 1), else_=0)).label("occupied"),
+        func.sum(case((Room.status == RoomStatus.blocked, 1), else_=0)).label("blocked"),
+        func.sum(case((Room.status == RoomStatus.maintenance, 1), else_=0)).label("maintenance")
     ).filter(Room.is_active == True).group_by(Room.room_type).all()
 
     chart_data = [{"room_type": r.room_type.value if hasattr(r.room_type, "value") else r.room_type,
                    "total": r.total,
                    "available": int(r.available or 0),
-                   "occupied": int(r.occupied or 0)} for r in room_breakdown]
+                   "occupied": int(r.occupied or 0),
+                   "blocked": int(r.blocked or 0),
+                   "maintenance": int(r.maintenance or 0)} for r in room_breakdown]
 
     # Last 30 days checkins
     thirty_days_ago = today - timedelta(days=30)
@@ -192,6 +211,8 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
             "total_rooms": total_rooms,
             "available_rooms": available_rooms,
             "occupied_rooms": occupied_rooms,
+            "blocked_rooms": blocked_rooms,
+            "maintenance_rooms": maintenance_rooms,
             "due_checkout_today": due_checkout,
             "total_customers": total_customers,
             "today_revenue": float(today_revenue),
@@ -285,16 +306,19 @@ def revenue_report(from_date: Optional[str] = None, to_date: Optional[str] = Non
 
 @router.get("/outstanding")
 def outstanding_dues(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    today = date.today()
+    now = datetime.now()
+    today = now.date()
     overdue = db.query(Checkin).filter(
         Checkin.status == CheckinStatus.active,
-        Checkin.expected_checkout < today,
+        Checkin.expected_checkout < now,
         Checkin.expected_checkout.isnot(None)
     ).all()
 
     result = []
     for ch in overdue:
-        days_overdue = (today - ch.expected_checkout).days
+        # expected_checkout is a DateTime — take .date() before subtracting
+        # dates so we get whole-day overdue counts.
+        days_overdue = (today - ch.expected_checkout.date()).days
         result.append({
             "checkin_id": ch.checkin_id,
             "customer_name": f"{ch.customer.first_name} {ch.customer.last_name}",

@@ -8,7 +8,7 @@ python-dotenv==1.0.1
 apscheduler==3.10.4
 openpyxl==3.1.2
 reportlab==4.1.0
-Pillow==10.3.0
+Pillow>=10.3.0
 aiofiles==23.2.1
 email-validator==2.1.1
 twilio==8.12.0

@@ -29,6 +29,25 @@ def validate_id_number(id_type: str, id_number: str) -> bool:
     return bool(re.match(pattern, id_number.upper()))
 
 
+def parse_checkout_datetime(value: Optional[str]) -> Optional[datetime]:
+    """Accept either an ISO datetime ('2026-05-08T10:30') or a plain date
+    ('2026-05-08', for backward-compatibility). Returns None if unparseable."""
+    if not value:
+        return None
+    s = value.strip()
+    # Try datetime first (datetime-local sends 'YYYY-MM-DDTHH:MM')
+    try:
+        return datetime.fromisoformat(s)
+    except ValueError:
+        pass
+    # Fall back to date-only — default to 12:00 noon checkout that day
+    try:
+        d = date.fromisoformat(s)
+        return datetime.combine(d, datetime.min.time().replace(hour=12))
+    except ValueError:
+        return None
+
+
 def checkin_to_dict(ch: Checkin):
     return {
         "checkin_id": ch.checkin_id,
@@ -70,16 +89,64 @@ def checkin_to_dict(ch: Checkin):
 @router.get("")
 def list_checkins(
     status: Optional[str] = "active",
-    page: int = 1, limit: int = 20,
+    search: Optional[str] = None,
+    page: int = 1,
+    limit: int = 20,
+    page_size: Optional[int] = None,  # alias for `limit` (frontend uses this name)
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
+    # Allow `page_size` from the UI to override `limit`.
+    effective_limit = page_size or limit
+
     query = db.query(Checkin)
-    if status and status != "all":
+
+    if status == "overdue":
+        # "Overdue" = active check-ins whose expected_checkout has passed.
+        # This is a virtual status (not present in CheckinStatus enum) so it
+        # has to be handled explicitly — otherwise SQLAlchemy will try to
+        # cast "overdue" into the enum and raise.
+        now = datetime.now()
+        query = query.filter(
+            Checkin.status == CheckinStatus.active,
+            Checkin.expected_checkout.isnot(None),
+            Checkin.expected_checkout < now,
+        )
+    elif status and status != "all":
+        # Validate against the enum so an unknown value raises a clear 400
+        # instead of an opaque DB error.
+        try:
+            CheckinStatus(status)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown status '{status}'. Use one of: "
+                       "active, checked_out, cancelled, overdue, all."
+            )
         query = query.filter(Checkin.status == status)
+
+    if search:
+        like = f"%{search}%"
+        query = query.join(Customer).join(Room).filter(
+            Customer.first_name.ilike(like)
+            | Customer.last_name.ilike(like)
+            | Customer.phone.like(like)
+            | Room.room_number.like(like)
+        )
+
     total = query.count()
-    checkins = query.order_by(Checkin.checkin_datetime.desc()).offset((page - 1) * limit).limit(limit).all()
-    return {"total": total, "page": page, "data": [checkin_to_dict(ch) for ch in checkins]}
+    checkins = (
+        query.order_by(Checkin.checkin_datetime.desc())
+             .offset((page - 1) * effective_limit)
+             .limit(effective_limit)
+             .all()
+    )
+    return {
+        "total": total,
+        "page": page,
+        "page_size": effective_limit,
+        "data": [checkin_to_dict(ch) for ch in checkins],
+    }
 
 
 @router.post("")
@@ -92,6 +159,7 @@ async def create_checkin(
     deposit_amount: float = Form(...),
     id_type: str = Form(...),
     id_number: str = Form(...),
+    checkin_datetime: Optional[str] = Form(None),
     expected_checkout: Optional[str] = Form(None),
     address: Optional[str] = Form(None),
     email: Optional[str] = Form(None),
@@ -135,10 +203,24 @@ async def create_checkin(
         if address:
             customer.address = address
     else:
+        # Normalize optional fields: empty string -> None
+        email = email if email else None
+        address = address if address else None
+        gender = gender if gender else None
+        special_notes = special_notes if special_notes else None
+
+        # Normalize gender: Male/M -> M, Female/F -> F, Other -> Other
+        normalized_gender = None
+        if gender:
+            g = gender.strip().upper()
+            if g.startswith("M"): normalized_gender = "M"
+            elif g.startswith("F"): normalized_gender = "F"
+            elif g.startswith("O"): normalized_gender = "Other"
+
         customer = Customer(
             first_name=first_name, last_name=last_name, phone=phone,
             email=email, address=address, id_type=id_type, id_number=id_number,
-            nationality=nationality, gender=gender
+            nationality=nationality, gender=normalized_gender
         )
         db.add(customer)
         db.flush()
@@ -182,19 +264,22 @@ async def create_checkin(
     setting_tariff = get_setting(db, tariff_key, str(float(room.base_tariff)))
     tariff_per_night = float(setting_tariff)
 
-    # Parse expected checkout
-    exp_checkout = None
-    if expected_checkout:
-        try:
-            exp_checkout = date.fromisoformat(expected_checkout)
-        except ValueError:
-            pass
+    # Parse expected checkout (date + time so 24-hour stays work correctly)
+    exp_checkout = parse_checkout_datetime(expected_checkout)
+    if expected_checkout and not exp_checkout:
+        raise HTTPException(
+            status_code=400,
+            detail="expected_checkout must be ISO format "
+                   "('YYYY-MM-DDTHH:MM' or 'YYYY-MM-DD')."
+        )
+
+    chk_datetime = parse_checkout_datetime(checkin_datetime) if checkin_datetime else datetime.now()
 
     # Create checkin
     checkin = Checkin(
         customer_id=customer.customer_id,
         room_id=room_id,
-        checkin_datetime=datetime.now(),
+        checkin_datetime=chk_datetime,
         expected_checkout=exp_checkout,
         members_count=members_count,
         deposit_amount=deposit_amount,
@@ -389,7 +474,7 @@ def get_invoice_pdf(
     hotel_name = get_setting(db, "hotel_name", "Udumula's Grand")
     hotel_address = get_setting(db, "hotel_address", "")
     hotel_phone = get_setting(db, "hotel_phone", "")
-    gstin = get_setting(db, "gstin", "")
+    gst_number = get_setting(db, "gst_number", "")
 
     try:
         from reportlab.lib.pagesizes import A4
@@ -411,8 +496,8 @@ def get_invoice_pdf(
             story.append(Paragraph(hotel_address, styles["Normal"]))
         if hotel_phone:
             story.append(Paragraph(f"Tel: {hotel_phone}", styles["Normal"]))
-        if gstin:
-            story.append(Paragraph(f"GSTIN: {gstin}", styles["Normal"]))
+        if gst_number:
+            story.append(Paragraph(f"GSTIN: {gst_number}", styles["Normal"]))
         story.append(Spacer(1, 8*mm))
 
         # Invoice info

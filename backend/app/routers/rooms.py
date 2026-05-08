@@ -5,13 +5,14 @@ from ..database import get_db
 from ..models import Room, RoomStatus, Checkin, CheckinStatus, Customer
 from ..auth import get_current_user, require_admin
 from pydantic import BaseModel
-from datetime import date
+from datetime import date, datetime
 
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 
 
 def room_to_dict(r: Room, include_active_checkin: bool = True):
     active_checkin = None
+    ac = None
     if include_active_checkin:
         ac = next((ch for ch in r.checkins if ch.status == CheckinStatus.active), None)
         if ac:
@@ -27,11 +28,12 @@ def room_to_dict(r: Room, include_active_checkin: bool = True):
                 "tariff_per_night": float(ac.tariff_per_night),
             }
 
-    # Determine effective status
+    # Determine effective status. expected_checkout is a DateTime, so compare
+    # against datetime.now() — a 10:30 AM checkout should only flip to
+    # "checkout_due" once 10:30 has actually passed.
     effective_status = r.status
-    if active_checkin and r.status == RoomStatus.occupied:
-        exp = active_checkin.get("expected_checkout")
-        if exp and exp <= date.today().isoformat():
+    if ac and r.status == RoomStatus.occupied:
+        if ac.expected_checkout and ac.expected_checkout <= datetime.now():
             effective_status = "checkout_due"
 
     return {
@@ -72,12 +74,12 @@ def list_rooms(
 
     if status and status != "all":
         if status == "checkout_due":
-            # Special: occupied rooms where expected_checkout <= today
-            today = date.today()
+            # Special: occupied rooms whose expected_checkout (datetime) has passed.
+            now = datetime.now()
             rooms = db.query(Room).filter(Room.status == RoomStatus.occupied, Room.is_active == True).all()
             return [room_to_dict(r) for r in rooms
                     if any(ch.status == CheckinStatus.active and ch.expected_checkout
-                           and ch.expected_checkout <= today for ch in r.checkins)]
+                           and ch.expected_checkout <= now for ch in r.checkins)]
         else:
             query = query.filter(Room.status == status)
 

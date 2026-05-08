@@ -49,7 +49,8 @@ export default function AddCustomerModal({ onClose, onSuccess }) {
 
     setLoading(true)
     try {
-      const data = await customersAPI.create(form)
+      const payload = { ...form, gender: form.gender || null }
+      const data = await customersAPI.create(payload)
       toast.success('Customer created successfully')
       onSuccess(data)
     } catch (err) {

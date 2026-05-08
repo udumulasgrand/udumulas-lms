@@ -7,7 +7,7 @@ import { toast } from "react-toastify";
 const COLORS = ["#1B2A4A", "#C9A84C", "#2E7D32", "#C62828", "#E65100", "#7B1FA2"];
 
 export default function Reports() {
-  const [period, setPeriod] = useState("month"); // week, month, quarter, year, custom
+  const [period, setPeriod] = useState("month"); // daily, week, month, quarter, year, custom
   const [dateRange, setDateRange] = useState({
     from: new Date(new Date().setDate(1)).toISOString().slice(0, 10),
     to: new Date().toISOString().slice(0, 10),
@@ -20,6 +20,11 @@ export default function Reports() {
   const [exporting, setExporting] = useState(false);
 
   const periodRanges = {
+    // Daily = today only (single day report for day-wise lodge tracking).
+    daily: () => {
+      const today = new Date().toISOString().slice(0, 10);
+      return { from: today, to: today };
+    },
     week: () => {
       const to = new Date();
       const from = new Date();
@@ -139,7 +144,7 @@ export default function Reports() {
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
         <div className="flex flex-wrap gap-3 items-center">
           <div className="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto no-scrollbar max-w-full">
-            {[["week", "Week"], ["month", "Month"], ["quarter", "Quarter"], ["year", "Year"], ["custom", "Custom"]].map(([val, label]) => (
+            {[["daily", "Daily"], ["week", "Week"], ["month", "Month"], ["quarter", "Quarter"], ["year", "Year"], ["custom", "Custom"]].map(([val, label]) => (
               <button
                 key={val}
                 onClick={() => handlePeriodChange(val)}

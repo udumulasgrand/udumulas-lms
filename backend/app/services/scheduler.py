@@ -23,10 +23,15 @@ def send_checkout_reminders():
         from .alert_service import is_sms_enabled, is_email_enabled, get_hotel_name, build_reminder_sms
         from .alert_service import send_sms, send_email, get_hotel_phone
 
+        # expected_checkout is a DateTime — match any checkout that lands
+        # tomorrow regardless of the time-of-day stored.
         tomorrow = date.today() + timedelta(days=1)
+        tomorrow_start = datetime.combine(tomorrow, datetime.min.time())
+        tomorrow_end = datetime.combine(tomorrow, datetime.max.time())
         checkins = db.query(Checkin).filter(
             Checkin.status == CheckinStatus.active,
-            Checkin.expected_checkout == tomorrow
+            Checkin.expected_checkout >= tomorrow_start,
+            Checkin.expected_checkout <= tomorrow_end,
         ).all()
 
         hotel_name = get_hotel_name(db)
@@ -67,10 +72,11 @@ def send_overdue_alerts():
         from ..models import Checkin, CheckinStatus, Setting
         from .alert_service import get_setting, is_email_enabled, is_sms_enabled, send_email, send_sms
 
-        today = date.today()
+        now = datetime.now()
         overdue = db.query(Checkin).filter(
             Checkin.status == CheckinStatus.active,
-            Checkin.expected_checkout < today
+            Checkin.expected_checkout < now,
+            Checkin.expected_checkout.isnot(None),
         ).all()
 
         if not overdue:
@@ -81,7 +87,8 @@ def send_overdue_alerts():
         admin_phone = get_setting(db, "admin_phone", "")
         overdue_list = "\n".join([
             f"- Room {c.room.room_number}: {c.customer.first_name} {c.customer.last_name} "
-            f"(Expected: {c.expected_checkout})" for c in overdue
+            f"(Expected: {c.expected_checkout.strftime('%d-%b-%Y %I:%M %p') if c.expected_checkout else '—'})"
+            for c in overdue
         ])
 
         if is_sms_enabled(db) and admin_phone:

@@ -206,6 +206,14 @@ async def process_import(
         }
         id_type = id_type_map.get(id_type.lower(), "aadhar")
 
+        # Normalize gender: Male/M -> M, Female/F -> F, Other -> Other
+        normalized_gender = None
+        if gender:
+            g = gender.strip().upper()
+            if g.startswith("M"): normalized_gender = "M"
+            elif g.startswith("F"): normalized_gender = "F"
+            elif g.startswith("O"): normalized_gender = "Other"
+
         try:
             customer = Customer(
                 first_name=first_name.title(),
@@ -216,7 +224,7 @@ async def process_import(
                 id_type=id_type,
                 id_number=id_number,
                 nationality=nationality,
-                gender=gender[0].upper() if gender else None,
+                gender=normalized_gender,
                 imported_from_excel=True
             )
             db.add(customer)

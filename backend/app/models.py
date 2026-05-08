@@ -127,12 +127,12 @@ class Customer(Base):
     address = Column(Text)
     city = Column(String(50))
     state = Column(String(50))
-    id_type = Column(Enum(IDType), nullable=False)
+    id_type = Column(String(20), nullable=False, default="aadhar")
     id_number = Column(String(30), nullable=False)
     id_proof_path = Column(String(255))
     date_of_birth = Column(Date)
     nationality = Column(String(50), default="Indian")
-    gender = Column(Enum("M", "F", "Other", name="gender_enum"))
+    gender = Column(String(10)) # M, F, Other
     total_visits = Column(Integer, default=0)
     is_vip = Column(Boolean, default=False)
     blacklisted = Column(Boolean, default=False)
@@ -186,7 +186,10 @@ class Checkin(Base):
     room_id = Column(Integer, ForeignKey("rooms.room_id"), nullable=False)
     booking_id = Column(Integer, ForeignKey("bookings.booking_id"), nullable=True)
     checkin_datetime = Column(DateTime, nullable=False, default=func.now())
-    expected_checkout = Column(Date)
+    # Stored as full DateTime so 24-hour lodge stays can specify check-out time
+    # (e.g. 08-May-2026 10:30 AM). Legacy date-only values still parse correctly
+    # when read from SQLite because they round-trip as midnight datetimes.
+    expected_checkout = Column(DateTime)
     actual_checkout = Column(DateTime)
     members_count = Column(Integer, default=1)
     deposit_amount = Column(Numeric(10, 2), nullable=False, default=0)

@@ -211,9 +211,11 @@ async def get_dashboard_stats(ctx: ToolContext):
     today = date.today()
     todays_checkins = (db.query(Checkin)
                        .filter(cast(Checkin.checkin_datetime, SqlDate) == today).count())
+    # expected_checkout is a DateTime — compare against now() for overdue.
     overdue = (db.query(Checkin)
                .filter(Checkin.status == CheckinStatus.active,
-                       Checkin.expected_checkout < today).count())
+                       Checkin.expected_checkout < datetime.now(),
+                       Checkin.expected_checkout.isnot(None)).count())
 
     upcoming = (db.query(Booking)
                 .filter(Booking.status.in_([BookingStatus.confirmed, BookingStatus.pending]),
@@ -371,15 +373,20 @@ async def list_active_checkins(ctx: ToolContext):
     input_schema={"type": "object", "properties": {}},
 )
 async def list_overdue_checkins(ctx: ToolContext):
-    today = date.today()
+    now = datetime.now()
+    today = now.date()
     rows = (ctx.db.query(Checkin)
             .filter(Checkin.status == CheckinStatus.active,
-                    Checkin.expected_checkout < today)
+                    Checkin.expected_checkout < now,
+                    Checkin.expected_checkout.isnot(None))
             .order_by(Checkin.expected_checkout).all())
     return {"count": len(rows),
             "checkins": [{
                 **_checkin_brief(r),
-                "days_overdue": (today - r.expected_checkout).days if r.expected_checkout else 0,
+                # expected_checkout is a DateTime — take .date() before
+                # subtracting so we get whole-day "days overdue" counts.
+                "days_overdue": (today - r.expected_checkout.date()).days
+                                 if r.expected_checkout else 0,
             } for r in rows]}
 
 
@@ -642,7 +649,8 @@ async def create_customer(ctx: ToolContext, first_name, last_name, phone,
     description=(
         "Check a guest into a room. The guest must already exist (use search_customers "
         "or create_customer first). Tariff is automatically taken from settings unless "
-        "overridden. expected_checkout defaults to tomorrow."
+        "overridden. expected_checkout accepts 'YYYY-MM-DDTHH:MM' (preferred, includes "
+        "checkout time) or 'YYYY-MM-DD' (defaults to noon). Defaults to check-in + 24h."
     ),
     input_schema={
         "type": "object",
@@ -652,7 +660,8 @@ async def create_customer(ctx: ToolContext, first_name, last_name, phone,
             "room_id": {"type": "integer"},
             "members_count": {"type": "integer", "default": 1, "minimum": 1},
             "deposit_amount": {"type": "number", "minimum": 0},
-            "expected_checkout": {"type": "string", "format": "date"},
+            "expected_checkout": {"type": "string",
+                                  "description": "ISO date or datetime. e.g. '2026-05-08T10:30'"},
             "tariff_per_night": {"type": "number"},
             "payment_mode": {"type": "string",
                              "enum": ["cash", "card", "upi", "online"], "default": "cash"},
@@ -716,12 +725,22 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
 
     exp_co = None
     if expected_checkout:
+        # Accept both 'YYYY-MM-DDTHH:MM' (full datetime) and 'YYYY-MM-DD'
+        # (legacy date-only — defaults to noon on that day).
         try:
-            exp_co = date.fromisoformat(expected_checkout)
+            exp_co = datetime.fromisoformat(expected_checkout)
         except ValueError:
-            raise ToolError("expected_checkout must be ISO date YYYY-MM-DD")
+            try:
+                d = date.fromisoformat(expected_checkout)
+                exp_co = datetime.combine(d, datetime.min.time().replace(hour=12))
+            except ValueError:
+                raise ToolError(
+                    "expected_checkout must be ISO format "
+                    "('YYYY-MM-DDTHH:MM' or 'YYYY-MM-DD')."
+                )
     else:
-        exp_co = date.today() + timedelta(days=1)
+        # Default = check-in time + 24 hours (lodge convention).
+        exp_co = datetime.now() + timedelta(days=1)
 
     ch = Checkin(
         customer_id=customer.customer_id,
