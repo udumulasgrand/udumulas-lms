@@ -170,6 +170,17 @@ def seed_initial_data():
             db.add(admin)
             logger.info(f"Created default admin user (password: {admin_pass})")
 
+        # Cleanup invalid data (empty strings in gender)
+        from sqlalchemy import text
+        try:
+            result = db.execute(text("UPDATE customers SET gender = NULL WHERE gender = ''"))
+            db.commit()
+            if result.rowcount > 0:
+                logger.info(f"Cleaned up {result.rowcount} customers with empty gender string.")
+        except Exception as e:
+            logger.error(f"Failed to clean up data: {e}")
+            db.rollback()
+
         db.commit()
     except Exception as e:
         db.rollback()
