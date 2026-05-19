@@ -56,11 +56,30 @@ export function toDateTimeLocalInput(value) {
   );
 }
 
-/** Default expected checkout = now + 24 hours, rounded to next 15-min slot. */
+/** Round a Date up to the next 15-minute slot, mutating it in place. */
+function roundUpToQuarterHour(d) {
+  d.setSeconds(0, 0);
+  d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15);
+  return d;
+}
+
+/**
+ * Default check-in datetime = now, rounded up to the next 15-min slot.
+ * Used so that defaultCheckin + defaultExpectedCheckout differ by *exactly*
+ * 24 hours — otherwise the seconds drift would push nightsBetween() to 2.
+ */
+export function defaultCheckinDatetime() {
+  return toDateTimeLocalInput(roundUpToQuarterHour(new Date()));
+}
+
+/**
+ * Default expected checkout = defaultCheckinDatetime() + 24 hours.
+ * Both helpers share the same rounded baseline so the duration is exactly
+ * one night (24h) regardless of when in the hour the operator opens the modal.
+ */
 export function defaultExpectedCheckout() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);                           // +24h
-  d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0); // round up
+  const d = roundUpToQuarterHour(new Date());
+  d.setDate(d.getDate() + 1);
   return toDateTimeLocalInput(d);
 }
 

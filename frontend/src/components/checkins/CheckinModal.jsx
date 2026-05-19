@@ -6,6 +6,7 @@ import { useSettings } from '../../context/SettingsContext'
 import {
   formatDateTime,
   toDateTimeLocalInput,
+  defaultCheckinDatetime,
   defaultExpectedCheckout,
   nightsBetween,
   hoursBetween,
@@ -63,7 +64,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
     first_name: '', last_name: '', phone: '', email: '', address: '',
     id_type: 'aadhar', id_number: '',
     members_count: 1,
-    checkin_datetime: toDateTimeLocalInput(new Date()),
+    checkin_datetime: defaultCheckinDatetime(),
     expected_checkout: defaultExpectedCheckout(),
     special_notes: '',
     nationality: 'Indian', gender: '',
