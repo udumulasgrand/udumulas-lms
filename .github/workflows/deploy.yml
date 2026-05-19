@@ -97,11 +97,17 @@ jobs:
             echo '--- Disk after prune ---'
             df -h /
 
-            # Refuse to build if the root FS is still >90% full — better
-            # to fail loud here than after a 100s pip install.
-            FREE_PCT=\$(df -P / | awk 'NR==2{gsub(/%/,\"\",\$5); print 100-\$5}')
-            if [ \"\$FREE_PCT\" -lt 10 ]; then
-              echo \"✗ Only \$FREE_PCT%% free on /. Grow the EBS volume before re-running.\"
+            # Refuse to build if there isn't enough headroom to *extract*
+            # the resulting backend image. ~1.2 GB for the new image plus
+            # buildkit scratch space, so require 2.5 GB free as a sane
+            # minimum. Failing here is way better than dying after a 100s
+            # pip install with 'no space left on device'.
+            FREE_KB=\$(df -P / | awk 'NR==2{print \$4}')
+            FREE_MB=\$((FREE_KB / 1024))
+            echo \"Free space on /: \${FREE_MB} MB\"
+            if [ \"\$FREE_MB\" -lt 2500 ]; then
+              echo \"✗ Only \${FREE_MB} MB free on /. Need at least 2500 MB to safely build + extract the backend image.\"
+              echo \"   Grow the EBS root volume to 30 GB and run:  sudo growpart /dev/xvda 1 && sudo resize2fs /dev/xvda1\"
               exit 1
             fi
 

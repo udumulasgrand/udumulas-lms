@@ -2,17 +2,27 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install system dependencies (curl needed for healthcheck)
+# Slim runtime: skip writing .pyc files and disable pip's compile step so
+# the image doesn't carry hundreds of MB of __pycache__ duplicates.
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Install ONLY what we need at runtime. gcc + libpq-dev were used to build
+# psycopg2 from source, but requirements.txt pins psycopg2-binary which
+# ships prebuilt wheels — dropping those build tools removes ~300 MB from
+# the final image.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    libpq-dev \
     curl \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python deps first (better layer caching)
+# Install Python deps first (better layer caching). --no-compile skips
+# the per-package bytecode compilation step Pip does by default, which
+# is the biggest single source of bloat in a Python image.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --no-compile -r requirements.txt
 
 # Copy application code
 COPY . .
