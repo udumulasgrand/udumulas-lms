@@ -99,7 +99,7 @@ Or pull from logs on EC2:
 ```bash
 ssh ubuntu@your-ec2
 cd /opt/udumulas-lms
-docker compose -f docker-compose.prod.yml logs --tail=200 backend | grep -A 20 dashboard
+docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=200 backend | grep -A 20 dashboard
 ```
 
 The dashboard endpoint now logs each individual query failure with full
@@ -116,7 +116,7 @@ they have the same name. Force it:
 
 ```bash
 cd /opt/udumulas-lms
-docker compose -f docker-compose.prod.yml down --remove-orphans
+docker compose -f docker-compose.prod.yml --env-file .env.production down --remove-orphans
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --force-recreate
 ```
 
@@ -127,7 +127,7 @@ If you previously deployed with different credentials, the named volume
 Wipe and re-init:
 
 ```bash
-docker compose -f docker-compose.prod.yml down -v   # ← -v drops volumes!
+docker compose -f docker-compose.prod.yml --env-file .env.production down -v   # ← -v drops volumes!
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
 
@@ -167,7 +167,7 @@ If you get HTML instead of JSON, the outer nginx isn't proxying — check
 ```bash
 ssh ubuntu@your-ec2
 cd /opt/udumulas-lms
-docker compose -f docker-compose.prod.yml down -v --remove-orphans
+docker compose -f docker-compose.prod.yml --env-file .env.production down -v --remove-orphans
 docker system prune -af --volumes
 sudo systemctl stop nginx 2>/dev/null
 git pull       # if you cloned the repo here (otherwise re-run the workflow)

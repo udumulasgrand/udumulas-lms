@@ -84,7 +84,7 @@ jobs:
             sudo systemctl disable nginx 2>/dev/null || true
 
             # Take the old stack down BEFORE pruning so volumes are released
-            docker compose -f docker-compose.prod.yml down --remove-orphans || true
+            docker compose -f docker-compose.prod.yml --env-file .env.production down --remove-orphans || true
 
             # Aggressive cleanup — extracting the new backend image needs
             # several GB of free space; -af removes *all* unused images
@@ -124,7 +124,7 @@ jobs:
               psql -U lms -d udumulas_lms -f /migrate.sql || echo 'Migration note: non-fatal'
 
             echo '--- Container status ---'
-            docker compose -f docker-compose.prod.yml ps
+            docker compose -f docker-compose.prod.yml --env-file .env.production ps
           "
 
       # ─── Health check ────────────────────────────────────────────────
@@ -144,9 +144,9 @@ jobs:
             done
             echo '✗ Backend never reported healthy.'
             echo '--- Backend logs ---'
-            docker compose -f docker-compose.prod.yml logs --tail=200 backend || true
+            docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=200 backend || true
             echo '--- DB logs ---'
-            docker compose -f docker-compose.prod.yml logs --tail=80 db || true
+            docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=80 db || true
             exit 1
           "
 
@@ -169,8 +169,8 @@ jobs:
               "${EC2_USER}@${EC2_HOST}" "
             cd ${APP_DIR}
             echo '--- nginx logs ---'
-            docker compose -f docker-compose.prod.yml logs --tail=80 nginx || true
+            docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=80 nginx || true
             echo '--- backend logs ---'
-            docker compose -f docker-compose.prod.yml logs --tail=200 backend || true
+            docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=200 backend || true
           "
           exit 1
