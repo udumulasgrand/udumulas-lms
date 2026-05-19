@@ -86,9 +86,24 @@ jobs:
             # Take the old stack down BEFORE pruning so volumes are released
             docker compose -f docker-compose.prod.yml down --remove-orphans || true
 
-            # Prune dangling images / build cache only (NOT named volumes)
-            docker image prune -f
-            docker builder prune -f
+            # Aggressive cleanup — extracting the new backend image needs
+            # several GB of free space; -af removes *all* unused images
+            # (not just dangling) and the full buildkit cache. Named
+            # volumes (lms_pgdata, etc.) are NOT touched by default.
+            echo '--- Disk before prune ---'
+            df -h /
+            docker system prune -af
+            docker builder prune -af
+            echo '--- Disk after prune ---'
+            df -h /
+
+            # Refuse to build if the root FS is still >90% full — better
+            # to fail loud here than after a 100s pip install.
+            FREE_PCT=\$(df -P / | awk 'NR==2{gsub(/%/,\"\",\$5); print 100-\$5}')
+            if [ \"\$FREE_PCT\" -lt 10 ]; then
+              echo \"✗ Only \$FREE_PCT%% free on /. Grow the EBS volume before re-running.\"
+              exit 1
+            fi
 
             # Build & start
             set -a; . ./.env.production; set +a
