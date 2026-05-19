@@ -43,7 +43,7 @@ def get_llm_provider(db: Session) -> "BaseProvider":
 
     if forced == "anthropic" and anth_key:
         return AnthropicProvider(anth_key, _setting(db, "agent_anthropic_model",
-                                                   "claude-sonnet-4-5-20250929"))
+                                                   "claude-sonnet-4-6"))
     if forced == "openai" and oai_key:
         return OpenAIProvider(oai_key, _setting(db, "agent_openai_model", "gpt-4o-mini"))
     if forced == "heuristic":
@@ -51,7 +51,7 @@ def get_llm_provider(db: Session) -> "BaseProvider":
 
     if anth_key:
         return AnthropicProvider(anth_key, _setting(db, "agent_anthropic_model",
-                                                   "claude-sonnet-4-5-20250929"))
+                                                   "claude-sonnet-4-6"))
     if oai_key:
         return OpenAIProvider(oai_key, _setting(db, "agent_openai_model", "gpt-4o-mini"))
     return HeuristicProvider()

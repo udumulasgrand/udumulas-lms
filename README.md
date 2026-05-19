@@ -41,7 +41,7 @@ The biggest leap forward is the **AI Agent** built into every page. It's not a c
 
 **Try it**
 
-Click the gold sparkle button bottom-right of any page. Or go to **Settings → AI Agent** to wire up your key and watch the live status indicator flip from "Basic mode" to "Anthropic Claude · claude-sonnet-4-5-20250929 · 18 tools".
+Click the gold sparkle button bottom-right of any page. Or go to **Settings → AI Agent** to wire up your key and watch the live status indicator flip from "Basic mode" to "Anthropic Claude · claude-sonnet-4-6 · 18 tools".
 
 ---
 
@@ -319,7 +319,7 @@ Open **Settings → AI Agent** to set / change:
 | `agent_enabled` | Master toggle for the floating chat button |
 | `agent_provider` | `auto` / `anthropic` / `openai` / `heuristic` |
 | `agent_anthropic_key` | Overrides `ANTHROPIC_API_KEY` env var |
-| `agent_anthropic_model` | Default `claude-sonnet-4-5-20250929` |
+| `agent_anthropic_model` | Default `claude-sonnet-4-6` (or `claude-opus-4-7` for higher quality) |
 | `agent_openai_key` | Overrides `OPENAI_API_KEY` env var |
 | `agent_openai_model` | Default `gpt-4o-mini` |
 | `agent_confirmation_mode` | `all` / `writes_only` (default) / `high_risk` / `none` |

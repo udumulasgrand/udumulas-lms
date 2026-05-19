@@ -149,7 +149,7 @@ def seed_initial_data():
                  "LLM backend: auto | anthropic | openai | heuristic", False),
                 ("agent_anthropic_key", "", "agent",
                  "Anthropic API key (overrides ANTHROPIC_API_KEY env var)", True),
-                ("agent_anthropic_model", "claude-sonnet-4-5-20250929", "agent",
+                ("agent_anthropic_model", "claude-sonnet-4-6", "agent",
                  "Anthropic model name", False),
                 ("agent_openai_key", "", "agent",
                  "OpenAI API key (overrides OPENAI_API_KEY env var)", True),

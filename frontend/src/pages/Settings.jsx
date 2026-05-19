@@ -754,7 +754,7 @@ function AIAgentSection({ s, bool, updateSetting, showSecrets, setShowSecrets, i
           />
         </div>
         <p className="text-[11px] text-gray-400 mt-2">
-          Recommended: <code className="bg-gray-100 px-1 rounded">claude-sonnet-4-5-20250929</code>.
+          Recommended: <code className="bg-gray-100 px-1 rounded">claude-sonnet-4-6</code> (or <code className="bg-gray-100 px-1 rounded">claude-opus-4-7</code> for higher quality).
           Get a key at console.anthropic.com.
         </p>
       </div>
