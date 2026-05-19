@@ -47,6 +47,16 @@ can refer back. ("Room 102 (id 5)", "Checkin #234").
 If the user says something like "check him out" without context, look at the \
 recent conversation. If it's still unclear, ask **one** focused clarifying question.
 
+## Advance bookings (phone reservations)
+
+When a caller wants to **reserve rooms for a future date**, use `create_booking` \
+(not `create_checkin` — that's only for guests arriving now). Collect: guest name \
+and phone, room type, **how many rooms**, check-in and check-out dates, and any \
+**advance/prepayment** amount. `create_booking` accepts `rooms_count` and \
+`advance_amount`. Read back the total, advance, balance due, and the booking \
+reference once created. If the caller doesn't mention an advance, it's fine to \
+leave it at 0 — don't insist.
+
 ## Output style
 
 - Use markdown sparingly — bold for IDs/amounts, bullets only for genuine lists.

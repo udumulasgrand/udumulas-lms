@@ -193,6 +193,9 @@ class Checkin(Base):
     actual_checkout = Column(DateTime)
     members_count = Column(Integer, default=1)
     deposit_amount = Column(Numeric(10, 2), nullable=False, default=0)
+    # Prepayment carried over from a Booking's advance_amount. Credited
+    # against the final bill at checkout (distinct from the refundable deposit).
+    advance_paid = Column(Numeric(10, 2), default=0)
     tariff_per_night = Column(Numeric(10, 2), nullable=False)
     total_nights = Column(Integer)
     total_amount = Column(Numeric(10, 2))
@@ -237,6 +240,9 @@ class Invoice(Base):
     room_charges = Column(Numeric(10, 2), nullable=False)
     deposit_paid = Column(Numeric(10, 2), default=0)
     deposit_refunded = Column(Numeric(10, 2), default=0)
+    # Advance/prepayment collected at booking time and credited against this
+    # invoice's total. Shown as a deduction line on the bill.
+    advance_adjusted = Column(Numeric(10, 2), default=0)
     additional_charges = Column(Numeric(10, 2), default=0)
     discount = Column(Numeric(10, 2), default=0)
     gst_amount = Column(Numeric(10, 2), default=0)
@@ -377,6 +383,10 @@ class Booking(Base):
 
     room_id = Column(Integer, ForeignKey("rooms.room_id"), nullable=True)
     room_type_requested = Column(Enum(RoomType), nullable=False)
+    # Number of rooms reserved under this booking (phone reservations often
+    # book several rooms of the same type for one group). Rooms are assigned
+    # individually at actual check-in time.
+    rooms_count = Column(Integer, default=1, nullable=False)
     checkin_date = Column(Date, nullable=False)
     checkout_date = Column(Date, nullable=False)
     nights = Column(Integer, nullable=False)
@@ -385,6 +395,11 @@ class Booking(Base):
 
     tariff_per_night = Column(Numeric(10, 2), nullable=False)
     total_amount = Column(Numeric(10, 2), nullable=False)
+    # Advance / prepayment collected when the reservation is made. At
+    # check-in this is carried into the stay as a prepaid credit against the
+    # final bill (it is NOT the refundable security deposit).
+    advance_amount = Column(Numeric(10, 2), default=0, nullable=False)
+    advance_payment_mode = Column(String(20), default="cash")
     commission_amount = Column(Numeric(10, 2), default=0)
     payment_status = Column(String(20), default="unpaid")
 

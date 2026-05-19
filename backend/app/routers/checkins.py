@@ -71,6 +71,8 @@ def checkin_to_dict(ch: Checkin):
         "actual_checkout": ch.actual_checkout.isoformat() if ch.actual_checkout else None,
         "members_count": ch.members_count,
         "deposit_amount": float(ch.deposit_amount),
+        "advance_paid": float(ch.advance_paid or 0),
+        "booking_id": ch.booking_id,
         "tariff_per_night": float(ch.tariff_per_night),
         "total_nights": ch.total_nights,
         "total_amount": float(ch.total_amount) if ch.total_amount else None,
@@ -241,6 +243,11 @@ async def create_checkin(
     special_notes: Optional[str] = Form(None),
     sms_alert_preference: str = Form("yes"),
     payment_mode: str = Form("cash"),
+    # When a check-in is created from a confirmed booking, the frontend passes
+    # the booking_id (to link the records) and the advance already collected
+    # at reservation time (credited against the final bill at checkout).
+    booking_id: Optional[int] = Form(None),
+    advance_paid: Optional[float] = Form(None),
     id_proof: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
@@ -371,9 +378,27 @@ async def create_checkin(
     customer.id_number = id_number
     db.flush()
 
+    # ── Resolve & validate the linked booking, if this check-in came from one.
+    linked_booking = None
+    if booking_id:
+        from ..models import Booking, BookingStatus
+        linked_booking = db.query(Booking).filter(Booking.booking_id == booking_id).first()
+        if not linked_booking:
+            raise HTTPException(status_code=404, detail="Linked booking not found")
+        if linked_booking.checkin or linked_booking.status == BookingStatus.checked_in:
+            raise HTTPException(status_code=400, detail="This booking is already checked in.")
+
+    # The advance is a single sum for the whole stay — apply it to the first
+    # room only so it isn't multiplied across a multi-room check-in.
+    advance_to_apply = 0.0
+    if advance_paid is not None and advance_paid > 0:
+        advance_to_apply = round(float(advance_paid), 2)
+    elif linked_booking is not None:
+        advance_to_apply = round(float(linked_booking.advance_amount or 0), 2)
+
     # ── Create one Checkin row per room ───────────────────────────────────
     created = []
-    for rm, item in zip(locked_rooms, rooms_payload):
+    for idx, (rm, item) in enumerate(zip(locked_rooms, rooms_payload)):
         # R1: per-room rent override. If the user typed a rent for this room,
         # use it; otherwise fall back to the live default (settings-synced).
         default_tariff = resolve_default_tariff(db, rm)
@@ -388,10 +413,13 @@ async def create_checkin(
         ch = Checkin(
             customer_id=customer.customer_id,
             room_id=rm.room_id,
+            booking_id=linked_booking.booking_id if linked_booking else None,
             checkin_datetime=chk_datetime,
             expected_checkout=exp_checkout,
             members_count=members_count,
             deposit_amount=per_room_deposit,
+            # Advance only on the first room of the group.
+            advance_paid=(advance_to_apply if idx == 0 else 0),
             tariff_per_night=per_room_tariff,
             payment_mode=payment_mode,
             status=CheckinStatus.active,
@@ -404,6 +432,11 @@ async def create_checkin(
         created.append((ch, rm))
 
     customer.total_visits = (customer.total_visits or 0) + 1
+
+    # Mark the booking checked-in (link is set per-row above via booking_id).
+    if linked_booking is not None:
+        from ..models import BookingStatus
+        linked_booking.status = BookingStatus.checked_in
 
     db.commit()
     for ch, _ in created:
@@ -502,7 +535,14 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
     if gst_enabled and float(checkin.tariff_per_night) > 1000:
         gst_amount = (room_charges + additional) * gst_rate / 100
 
-    total_amount = room_charges + additional + gst_amount - discount
+    # Advance collected at booking time is credited against the bill.
+    advance_adjusted = float(checkin.advance_paid or 0)
+
+    total_amount = room_charges + additional + gst_amount - discount - advance_adjusted
+    # The invoice total shouldn't go negative just because a large advance
+    # was collected — clamp at zero (any surplus is handled as a refund).
+    if total_amount < 0:
+        total_amount = 0
 
     # Generate invoice number
     date_str = checkout_time.strftime("%Y%m%d")
@@ -522,6 +562,7 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
         room_charges=room_charges,
         deposit_paid=checkin.deposit_amount,
         deposit_refunded=body.deposit_refunded,
+        advance_adjusted=advance_adjusted,
         additional_charges=additional,
         discount=discount,
         gst_amount=gst_amount,
@@ -543,6 +584,21 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
 
     # Free up room
     room.status = RoomStatus.available
+
+    # If this stay came from a booking and all its rooms are now checked out,
+    # mark the booking completed.
+    if checkin.booking_id:
+        from ..models import Booking, BookingStatus
+        bk = db.query(Booking).filter(Booking.booking_id == checkin.booking_id).first()
+        if bk:
+            siblings_active = db.query(Checkin).filter(
+                Checkin.booking_id == bk.booking_id,
+                Checkin.status == CheckinStatus.active,
+                Checkin.checkin_id != checkin_id,
+            ).count()
+            if siblings_active == 0:
+                bk.status = BookingStatus.completed
+
     db.commit()
     db.refresh(invoice)
 
@@ -560,6 +616,7 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
         "additional_charges": additional,
         "gst_amount": gst_amount,
         "discount": discount,
+        "advance_adjusted": advance_adjusted,
         "total_amount": total_amount,
         "deposit_paid": float(checkin.deposit_amount),
         "deposit_refunded": body.deposit_refunded,
@@ -655,12 +712,16 @@ def get_invoice_pdf(
         ]
         if invoice.additional_charges:
             data.append(["Additional Charges", "", f"₹{invoice.additional_charges:,.2f}"])
-        if invoice.discount:
-            data.append(["Discount", "", f"-₹{invoice.discount:,.2f}"])
         if invoice.gst_amount:
             data.append(["GST", "", f"₹{invoice.gst_amount:,.2f}"])
-        data.append(["TOTAL", "", f"₹{invoice.total_amount:,.2f}"])
+        if invoice.discount:
+            data.append(["Discount", "", f"-₹{invoice.discount:,.2f}"])
+        if getattr(invoice, "advance_adjusted", 0):
+            data.append(["Advance Adjusted", "", f"-₹{invoice.advance_adjusted:,.2f}"])
+        data.append(["TOTAL PAYABLE", "", f"₹{invoice.total_amount:,.2f}"])
         data.append(["Deposit Paid", "", f"₹{invoice.deposit_paid:,.2f}"])
+        if getattr(invoice, "deposit_refunded", 0):
+            data.append(["Deposit Refunded", "", f"₹{invoice.deposit_refunded:,.2f}"])
 
         tbl = Table(data, colWidths=[90*mm, 60*mm, 40*mm])
         tbl.setStyle(TableStyle([

@@ -15,6 +15,66 @@ def get_db_session():
     return SessionLocal()
 
 
+def send_booking_arrival_reminders():
+    """Daily at 10 AM: Send reminders to guests with bookings arriving in 2 days."""
+    db = get_db_session()
+    try:
+        from ..models import Booking, BookingStatus
+        from .alert_service import (is_sms_enabled, is_email_enabled, get_hotel_name,
+                                     get_hotel_phone, build_booking_reminder_sms,
+                                     send_sms, send_email)
+
+        target_date = date.today() + timedelta(days=2)
+        bookings = db.query(Booking).filter(
+            Booking.status.in_([BookingStatus.confirmed, BookingStatus.pending]),
+            Booking.checkin_date == target_date,
+        ).all()
+
+        if not bookings:
+            return
+
+        hotel_name = get_hotel_name(db)
+        hotel_phone = get_hotel_phone(db)
+
+        for b in bookings:
+            rtype = b.room_type_requested.value if hasattr(b.room_type_requested, "value") else b.room_type_requested
+            ci_date = b.checkin_date.strftime("%d %b %Y")
+
+            if is_sms_enabled(db) and b.guest_phone:
+                msg = build_booking_reminder_sms(
+                    hotel_name, b.guest_name, b.booking_ref,
+                    ci_date, b.rooms_count or 1, rtype, hotel_phone)
+                send_sms(db, b.guest_phone, msg, event_type="reminder")
+
+            if is_email_enabled(db) and b.guest_email:
+                co_date = b.checkout_date.strftime("%d %b %Y")
+                room_type_label = rtype.replace("_", " ").title()
+                subject = f"Arrival Reminder - {b.booking_ref} | {hotel_name}"
+                body = f"""
+                <html><body style="font-family:Arial;padding:20px;background:#FDF8EE">
+                <div style="max-width:500px;margin:0 auto;background:#fff;padding:30px;border-radius:12px">
+                  <h2 style="color:#1B2A4A">{hotel_name}</h2>
+                  <p>Dear {b.guest_name},</p>
+                  <p>This is a reminder that your reservation <strong>{b.booking_ref}</strong>
+                  is coming up on <strong>{ci_date}</strong>.</p>
+                  <div style="background:#f8f9fa;padding:15px;border-radius:8px;margin:15px 0">
+                    <p style="margin:5px 0"><strong>Room:</strong> {room_type_label} x {b.rooms_count or 1}</p>
+                    <p style="margin:5px 0"><strong>Check-in:</strong> {ci_date}</p>
+                    <p style="margin:5px 0"><strong>Check-out:</strong> {co_date}</p>
+                    <p style="margin:5px 0"><strong>Nights:</strong> {b.nights}</p>
+                  </div>
+                  <p>We look forward to welcoming you! Contact us at <strong>{hotel_phone}</strong> for any changes.</p>
+                  <p style="color:#666;font-size:12px">Thank you for choosing {hotel_name}.</p>
+                </div></body></html>"""
+                send_email(db, b.guest_email, subject, body, event_type="reminder")
+
+        logger.info(f"Sent booking arrival reminders for {len(bookings)} reservations arriving on {target_date}")
+    except Exception as e:
+        logger.error(f"Booking arrival reminder job failed: {e}")
+    finally:
+        db.close()
+
+
 def send_checkout_reminders():
     """Daily at 10 AM: Send reminders to guests checking out tomorrow."""
     db = get_db_session()
@@ -268,7 +328,8 @@ def mark_no_shows():
 
 
 def start_scheduler():
-    scheduler.add_job(send_checkout_reminders, CronTrigger(hour=10, minute=0), id="checkout_reminder")
+    scheduler.add_job(send_booking_arrival_reminders, CronTrigger(hour=10, minute=0), id="booking_arrival_reminder")
+    scheduler.add_job(send_checkout_reminders, CronTrigger(hour=10, minute=5), id="checkout_reminder")
     scheduler.add_job(send_overdue_alerts, CronTrigger(hour=9, minute=0), id="overdue_alert")
     scheduler.add_job(send_daily_summary, CronTrigger(hour=9, minute=5), id="daily_summary")
     scheduler.add_job(retry_failed_alerts, CronTrigger(minute="*/15"), id="retry_alerts")

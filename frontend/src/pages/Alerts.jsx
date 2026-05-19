@@ -4,13 +4,16 @@ import { api } from "../services/api";
 import { toast } from "react-toastify";
 import { useAuth } from "../context/AuthContext";
 
-const ALERT_TYPES = [
-  { value: "", label: "All Types" },
-  { value: "checkout_reminder", label: "Checkout Reminder" },
-  { value: "overdue", label: "Overdue Alert" },
+const EVENT_TYPES = [
+  { value: "", label: "All Events" },
+  { value: "checkin", label: "Check-in" },
+  { value: "checkout", label: "Checkout" },
+  { value: "booking", label: "Booking" },
+  { value: "booking_cancelled", label: "Booking Cancelled" },
+  { value: "reminder", label: "Reminder" },
+  { value: "overdue", label: "Overdue" },
   { value: "daily_summary", label: "Daily Summary" },
-  { value: "checkin_confirmation", label: "Check-in Confirmation" },
-  { value: "custom", label: "Custom" },
+  { value: "custom", label: "Custom / Test" },
 ];
 
 export default function Alerts() {
@@ -31,8 +34,9 @@ export default function Alerts() {
   const fetchAlerts = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ page, page_size: pageSize, search });
-      if (typeFilter) params.set("alert_type", typeFilter);
+      const params = new URLSearchParams({ page, limit: pageSize });
+      if (search) params.set("search", search);
+      if (typeFilter) params.set("event_type", typeFilter);
       if (statusFilter) params.set("status", statusFilter);
       const data = await api.get(`/alerts?${params}`);
       setAlerts(data.data || []);
@@ -69,7 +73,11 @@ export default function Alerts() {
   const handleRetryAll = async () => {
     try {
       const result = await api.post("/alerts/retry-failed");
-      toast.success(`${result.queued} alerts queued for retry`);
+      if (result.queued === 0) {
+        toast.info("No failed alerts to retry");
+      } else {
+        toast.success(`Retried ${result.queued} alert(s) — ${result.sent || 0} sent`);
+      }
       fetchAlerts();
     } catch {
       toast.error("Bulk retry failed");
@@ -132,7 +140,7 @@ export default function Alerts() {
             onChange={e => { setTypeFilter(e.target.value); setPage(1); }}
             className="px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white"
           >
-            {ALERT_TYPES.map(t => (
+            {EVENT_TYPES.map(t => (
               <option key={t.value} value={t.value}>{t.label}</option>
             ))}
           </select>
@@ -311,7 +319,7 @@ function AlertStatusBadge({ status, error }) {
 }
 
 function ComposeAlertModal({ onClose, onSent }) {
-  const [form, setForm] = useState({ channel: "sms", recipient: "", message: "", alert_type: "custom" });
+  const [form, setForm] = useState({ channel: "sms", recipient: "", subject: "", message: "" });
   const [sending, setSending] = useState(false);
 
   const handleSend = async () => {
@@ -321,11 +329,18 @@ function ComposeAlertModal({ onClose, onSent }) {
     }
     setSending(true);
     try {
-      await api.post("/alerts/send", form);
+      // Backend endpoint is POST /alerts/custom and expects `type` (not
+      // `channel`). Map the form to the backend's contract.
+      await api.post("/alerts/custom", {
+        type: form.channel,
+        recipient: form.recipient,
+        message: form.message,
+        subject: form.channel === "email" ? (form.subject || "Message from Hotel") : undefined,
+      });
       toast.success("Alert sent successfully!");
       onSent();
     } catch (err) {
-      toast.error(err.message || "Failed to send alert");
+      toast.error(err.message || err?.data?.detail || "Failed to send alert");
     } finally {
       setSending(false);
     }
@@ -369,6 +384,18 @@ function ComposeAlertModal({ onClose, onSent }) {
               className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
             />
           </div>
+          {form.channel === "email" && (
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Subject</label>
+              <input
+                type="text"
+                placeholder="Message from Hotel"
+                value={form.subject}
+                onChange={e => setForm(f => ({ ...f, subject: e.target.value }))}
+                className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold"
+              />
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Message</label>
             <textarea
@@ -378,7 +405,9 @@ function ComposeAlertModal({ onClose, onSent }) {
               onChange={e => setForm(f => ({ ...f, message: e.target.value }))}
               className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-gold resize-none"
             />
-            <p className="text-xs text-gray-400 mt-1">{form.message.length}/160 chars</p>
+            {form.channel === "sms" && (
+              <p className="text-xs text-gray-400 mt-1">{form.message.length} chars</p>
+            )}
           </div>
           <div className="flex gap-3 pt-2">
             <button onClick={onClose} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-gray-700 text-sm hover:bg-gray-50">

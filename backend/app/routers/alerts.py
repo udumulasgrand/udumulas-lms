@@ -24,6 +24,7 @@ def list_alerts(
     alert_type: Optional[str] = None,
     status: Optional[str] = None,
     event_type: Optional[str] = None,
+    search: Optional[str] = None,
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     page: int = 1, limit: int = 30,
@@ -37,6 +38,13 @@ def list_alerts(
         query = query.filter(Alert.status == status)
     if event_type:
         query = query.filter(Alert.event_type == event_type)
+    if search:
+        like = f"%{search}%"
+        from sqlalchemy import or_
+        query = query.filter(or_(
+            Alert.recipient.ilike(like),
+            Alert.message_content.ilike(like),
+        ))
 
     total = query.count()
     alerts = query.order_by(Alert.created_at.desc()).offset((page - 1) * limit).limit(limit).all()
@@ -96,6 +104,32 @@ def retry_alert(alert_id: int, db: Session = Depends(get_db), current_user=Depen
                             alert.checkin_id, alert.customer_id, alert.event_type)
 
     return {"status": result.status, "message": f"Retry {result.status}"}
+
+
+@router.post("/retry-failed")
+def retry_all_failed(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """Retry every alert currently in the 'failed' state. Returns how many
+    were re-attempted and how many of those succeeded."""
+    failed = db.query(Alert).filter(Alert.status == AlertStatus.failed).all()
+    queued = 0
+    sent_ok = 0
+    for alert in failed:
+        alert.retry_count = (alert.retry_count or 0) + 1
+        try:
+            if alert.alert_type == "sms":
+                result = send_sms(db, alert.recipient, alert.message_content,
+                                  alert.checkin_id, alert.customer_id, alert.event_type)
+            else:
+                result = send_email(db, alert.recipient, "Resent", alert.message_content,
+                                    alert.checkin_id, alert.customer_id, alert.event_type)
+            queued += 1
+            status_val = getattr(result.status, "value", str(result.status))
+            if status_val == "sent":
+                sent_ok += 1
+        except Exception:
+            # Leave it failed; it stays eligible for the next bulk retry.
+            pass
+    return {"queued": queued, "sent": sent_ok, "message": f"Retried {queued} failed alert(s)"}
 
 
 @router.get("/stats")

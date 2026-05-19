@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { Calendar, Search, Filter, RefreshCw, ExternalLink, X, Building2 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Calendar, Search, Filter, RefreshCw, ExternalLink, X, Building2, LogIn, Edit2 } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { bookingsAPI } from '../services/api'
 import BookingModal from '../components/bookings/BookingModal'
@@ -21,6 +22,7 @@ const SOURCE_COLORS = {
 }
 
 export default function Bookings() {
+  const navigate = useNavigate()
   const [bookings, setBookings] = useState([])
   const [loading, setLoading]   = useState(true)
   const [filters, setFilters]   = useState({ status: '', source: '', search: '' })
@@ -28,6 +30,7 @@ export default function Bookings() {
   const [total, setTotal]       = useState(0)
   const [selected, setSelected] = useState(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
+  const [editBooking, setEditBooking] = useState(null)
   const limit = 25
 
   const load = async () => {
@@ -191,6 +194,11 @@ export default function Bookings() {
                     </td>
                     <td>
                       <div className="font-semibold">₹{b.total_amount.toLocaleString('en-IN')}</div>
+                      {b.advance_amount > 0 && (
+                        <div className="text-[10px] text-green-600">
+                          ₹{b.advance_amount.toLocaleString('en-IN')} advance
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span className={`text-xs px-2 py-1 rounded-full font-semibold ${STATUS_COLORS[b.status] || ''}`}>
@@ -223,6 +231,15 @@ export default function Bookings() {
         />
       )}
 
+      {/* Edit Modal */}
+      {editBooking && (
+        <BookingModal
+          booking={editBooking}
+          onClose={() => setEditBooking(null)}
+          onSuccess={() => { setEditBooking(null); load(); }}
+        />
+      )}
+
       {/* Detail modal */}
       {selected && (
         <div className="modal-backdrop" onClick={() => setSelected(null)}>
@@ -251,9 +268,25 @@ export default function Bookings() {
                 {selected.checkin_date} → {selected.checkout_date} ({selected.nights} nights)
               </Field>
               <Field label="Guests">{selected.adults} adults · {selected.children} children</Field>
-              <Field label="Room">{selected.room_number || 'Unassigned'} · {selected.room_type_requested?.replace('_', ' ')}</Field>
+              <Field label="Rooms">
+                {selected.rooms_count || 1} × {selected.room_type_requested?.replace('_', ' ')}
+                {selected.room_number ? ` · Room ${selected.room_number}` : ''}
+              </Field>
               <Field label="Tariff/Night">₹{selected.tariff_per_night?.toLocaleString('en-IN')}</Field>
               <Field label="Total">₹{selected.total_amount?.toLocaleString('en-IN')}</Field>
+              <Field label="Advance Paid">
+                <span className="text-green-700 font-semibold">
+                  ₹{(selected.advance_amount || 0).toLocaleString('en-IN')}
+                </span>
+                {selected.advance_amount > 0 && (
+                  <span className="text-gray-400 text-xs ml-1">via {selected.advance_payment_mode}</span>
+                )}
+              </Field>
+              <Field label="Balance Due">
+                <span className="font-bold text-navy">
+                  ₹{(selected.balance_due ?? (selected.total_amount - (selected.advance_amount || 0))).toLocaleString('en-IN')}
+                </span>
+              </Field>
               {selected.commission_amount > 0 && <Field label="Commission">₹{selected.commission_amount?.toLocaleString('en-IN')}</Field>}
               <Field label="Payment">{selected.payment_status}</Field>
               {selected.special_requests && <Field label="Notes">{selected.special_requests}</Field>}
@@ -263,7 +296,26 @@ export default function Bookings() {
                 </Field>
               )}
             </div>
-            <div className="p-6 border-t flex justify-end gap-3">
+            <div className="p-6 border-t flex flex-wrap justify-end gap-3">
+              {/* Convert to Check-in — for confirmed/pending bookings not yet checked in. */}
+              {['pending', 'confirmed'].includes(selected.status) && (
+                <button
+                  onClick={() => {
+                    // Hand off to the Check-ins page which opens the CheckinModal
+                    // pre-filled from this booking (SPA navigation, no reload).
+                    navigate(`/checkins?booking=${selected.booking_id}`)
+                  }}
+                  className="btn-gold flex items-center gap-2"
+                >
+                  <LogIn size={15} /> Check In Guest
+                </button>
+              )}
+              {/* Edit — only while still pending/confirmed. */}
+              {['pending', 'confirmed'].includes(selected.status) && (
+                <button onClick={() => { setEditBooking(selected); setSelected(null); }} className="btn-outline flex items-center gap-2">
+                  <Edit2 size={15} /> Edit
+                </button>
+              )}
               {!['cancelled', 'completed', 'no_show', 'checked_in'].includes(selected.status) && (
                 <button onClick={() => cancelBooking(selected.booking_id)} className="btn-danger">
                   Cancel Booking

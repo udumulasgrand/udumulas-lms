@@ -287,7 +287,7 @@ def test_alert(body: TestAlertRequest, db: Session = Depends(get_db),
             )
         msg = f"[{hotel}] Test SMS from your Lodge Management System. If you received this, SMS is working."
         try:
-            alert = send_sms(db, target, msg, event_type="test")
+            alert = send_sms(db, target, msg, event_type="custom")
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"SMS provider error: {e}")
         # send_sms returns the persisted Alert row; its status tells us what really happened.
@@ -324,7 +324,7 @@ def test_alert(body: TestAlertRequest, db: Session = Depends(get_db),
       </div>
     </body></html>"""
     try:
-        alert = send_email(db, target, subject, body_html, event_type="test")
+        alert = send_email(db, target, subject, body_html, event_type="custom")
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Email provider error: {e}")
     status_val = getattr(alert.status, "value", str(alert.status))
@@ -364,6 +364,7 @@ def get_invoice_details(checkin_id: int, db: Session = Depends(get_db),
             "discount": float(invoice.discount or 0),
             "deposit_paid": float(invoice.deposit_paid or 0),
             "deposit_refunded": float(invoice.deposit_refunded or 0),
+            "advance_adjusted": float(invoice.advance_adjusted or 0),
             "total_amount": float(invoice.total_amount),
             "payment_mode": invoice.payment_mode,
             "created_at": invoice.created_at.isoformat() if invoice.created_at else None,

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { Search, User, Star, Ban, Phone, MapPin, Calendar, ChevronRight, X, Shield, AlertTriangle, Eye, RefreshCw, Edit2, LogOut, Upload } from "lucide-react";
 import { api, customersAPI } from "../services/api";
 import { toast } from "react-toastify";
@@ -8,6 +9,7 @@ import { formatDateTime, formatDate } from "../utils/datetime";
 import AddCustomerModal from "../components/customers/AddCustomerModal";
 
 export default function Customers() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
 
@@ -399,7 +401,7 @@ export default function Customers() {
                     onClick={() => {
                       // Navigate to /checkins with ?customer=ID — Checkins.jsx
                       // will load the guest and open the CheckinModal pre-filled.
-                      window.location.href = `/checkins?customer=${selected.customer_id}`
+                      navigate(`/checkins?customer=${selected.customer_id}`)
                     }}
                     className="flex items-center gap-2 px-4 py-2 bg-navy text-white rounded-xl text-sm font-bold hover:bg-navy/90 transition-colors"
                   >

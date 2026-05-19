@@ -73,7 +73,17 @@ def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = 
             account_sid = get_setting(db, "twilio_account_sid", "")
             auth_token = api_key
             client = Client(account_sid, auth_token)
-            msg = client.messages.create(body=message, from_=sms_from, to=f"+91{phone}")
+            # Normalize: strip spaces/dashes, handle 91XXXXXXXXXX or 0XXXXXXXXXX
+            cleaned = phone.strip().replace(" ", "").replace("-", "")
+            if cleaned.startswith("+"):
+                to_number = cleaned
+            elif cleaned.startswith("91") and len(cleaned) == 12:
+                to_number = f"+{cleaned}"
+            elif cleaned.startswith("0"):
+                to_number = f"+91{cleaned[1:]}"
+            else:
+                to_number = f"+91{cleaned}"
+            msg = client.messages.create(body=message, from_=sms_from, to=to_number)
             alert.status = AlertStatus.sent
             alert.sent_at = datetime.utcnow()
             logger.info(f"SMS sent to {phone} via Twilio. SID: {msg.sid}")
@@ -304,12 +314,187 @@ def trigger_checkout_alerts(db: Session, checkin: Checkin, invoice, customer: Cu
 
 
 def _log_skipped(db: Session, alert_type: str, event_type: str, recipient: str,
-                  reason: str, checkin_id=None, customer_id=None):
+                  reason: str, checkin_id=None, customer_id=None, booking_id=None):
     alert = Alert(
-        checkin_id=checkin_id, customer_id=customer_id,
+        checkin_id=checkin_id, customer_id=customer_id, booking_id=booking_id,
         alert_type=alert_type, event_type=event_type,
         recipient=recipient or "N/A", message_content="[SKIPPED]",
         status=AlertStatus.skipped, error_message=reason
     )
     db.add(alert)
     db.commit()
+
+
+# ── Booking SMS/Email templates ───────────────────────────────────────
+
+def build_booking_sms(hotel_name: str, name: str, booking_ref: str,
+                       room_type: str, rooms: int, checkin_date: str,
+                       checkout_date: str, nights: int, total: float,
+                       advance: float, hotel_phone: str) -> str:
+    room_type_label = room_type.replace("_", " ").title()
+    msg = (f"Dear {name}, your booking at {hotel_name} is confirmed! "
+           f"Ref: {booking_ref}. {rooms} {room_type_label} room(s), "
+           f"{checkin_date} to {checkout_date} ({nights} night(s)). "
+           f"Total: Rs.{total:.0f}.")
+    if advance > 0:
+        msg += f" Advance paid: Rs.{advance:.0f}."
+    if hotel_phone:
+        msg += f" Contact: {hotel_phone}."
+    return msg
+
+
+def build_booking_cancelled_sms(hotel_name: str, name: str, booking_ref: str,
+                                  reason: str = "") -> str:
+    msg = (f"Dear {name}, your booking {booking_ref} at {hotel_name} "
+           f"has been cancelled.")
+    if reason:
+        msg += f" Reason: {reason}."
+    msg += " Contact us for any queries."
+    return msg
+
+
+def build_booking_reminder_sms(hotel_name: str, name: str, booking_ref: str,
+                                 checkin_date: str, rooms: int,
+                                 room_type: str, hotel_phone: str) -> str:
+    room_type_label = room_type.replace("_", " ").title()
+    return (f"Dear {name}, reminder: your reservation {booking_ref} at "
+            f"{hotel_name} is on {checkin_date}. "
+            f"{rooms} {room_type_label} room(s) reserved. "
+            f"Contact: {hotel_phone}. We look forward to welcoming you!")
+
+
+def build_booking_email(hotel_name: str, name: str, booking_ref: str,
+                         room_type: str, rooms: int, checkin_date: str,
+                         checkout_date: str, nights: int, adults: int,
+                         children: int, tariff: float, total: float,
+                         advance: float, advance_mode: str,
+                         special_requests: str, hotel_phone: str) -> str:
+    room_type_label = room_type.replace("_", " ").title()
+    balance = max(0, total - advance)
+    return f"""
+    <html><body style="font-family:Arial,sans-serif;background:#FDF8EE;margin:0;padding:20px">
+    <div style="max-width:600px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.1)">
+      <div style="background:#1B2A4A;padding:30px;text-align:center">
+        <h1 style="color:#C9A84C;margin:0;font-size:28px">{hotel_name}</h1>
+        <p style="color:#fff;margin:8px 0 0">Booking Confirmation</p>
+      </div>
+      <div style="padding:30px">
+        <p style="color:#333;font-size:16px">Dear <strong>{name}</strong>,</p>
+        <p style="color:#555">Your reservation has been confirmed. Here are your booking details:</p>
+        <div style="background:#f8f9fa;border-radius:8px;padding:20px;margin:20px 0">
+          <table style="width:100%;border-collapse:collapse">
+            <tr><td style="padding:8px 0;color:#666;width:40%">Booking Ref</td>
+                <td style="padding:8px 0;font-weight:bold;color:#C9A84C">{booking_ref}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Room Type</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{room_type_label} x {rooms}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Check-in</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkin_date}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Check-out</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{checkout_date}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Duration</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{nights} night(s)</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Guests</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">{adults} adult(s){f', {children} child(ren)' if children else ''}</td></tr>
+            <tr><td style="padding:8px 0;color:#666">Tariff</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A">Rs. {tariff:.2f} / room / night</td></tr>
+            <tr style="border-top:1px solid #ddd"><td style="padding:8px 0;color:#666">Total Amount</td>
+                <td style="padding:8px 0;font-weight:bold;color:#1B2A4A;font-size:16px">Rs. {total:.2f}</td></tr>
+            {'<tr><td style="padding:8px 0;color:#666">Advance Paid (' + advance_mode + ')</td><td style="padding:8px 0;font-weight:bold;color:#2E7D32">Rs. ' + f'{advance:.2f}</td></tr>' if advance > 0 else ''}
+            {'<tr><td style="padding:8px 0;color:#666">Balance Due at Check-in</td><td style="padding:8px 0;font-weight:bold;color:#C62828">Rs. ' + f'{balance:.2f}</td></tr>' if advance > 0 and balance > 0 else ''}
+          </table>
+        </div>
+        {'<p style="color:#555"><strong>Special Requests:</strong> ' + special_requests + '</p>' if special_requests else ''}
+        <p style="color:#555">For any changes or queries, contact us at <strong>{hotel_phone}</strong>.</p>
+        <p style="color:#999;font-size:12px;margin-top:30px;border-top:1px solid #eee;padding-top:20px">
+          This is an automated email from {hotel_name} Lodge Management System.</p>
+      </div>
+    </div></body></html>"""
+
+
+# ── Booking alert triggers ────────────────────────────────────────────
+
+def trigger_booking_alerts(db: Session, booking, customer_phone: str,
+                            customer_email: str = None):
+    """Send booking confirmation SMS + Email after a new reservation is created."""
+    hotel_name = get_hotel_name(db)
+    hotel_phone = get_hotel_phone(db)
+    rtype = booking.room_type_requested.value if hasattr(booking.room_type_requested, "value") else booking.room_type_requested
+    ci_date = booking.checkin_date.strftime("%d %b %Y")
+    co_date = booking.checkout_date.strftime("%d %b %Y")
+
+    # SMS
+    if is_sms_enabled(db) and customer_phone:
+        msg = build_booking_sms(
+            hotel_name, booking.guest_name, booking.booking_ref,
+            rtype, booking.rooms_count or 1,
+            ci_date, co_date, booking.nights,
+            float(booking.total_amount), float(booking.advance_amount or 0),
+            hotel_phone)
+        send_sms(db, customer_phone, msg, customer_id=None,
+                 event_type="booking")
+        # Admin notification
+        admin_phone = get_setting(db, "admin_phone", "")
+        if admin_phone:
+            admin_msg = (f"New booking: {booking.guest_name}, Ref {booking.booking_ref}. "
+                         f"{booking.rooms_count or 1} {rtype.replace('_',' ')} room(s), "
+                         f"{ci_date}-{co_date}. Total: Rs.{float(booking.total_amount):.0f}.")
+            send_sms(db, admin_phone, admin_msg, event_type="booking")
+    else:
+        _log_skipped(db, "sms", "booking", customer_phone or "",
+                     "SMS disabled or no phone")
+
+    # Email
+    guest_email = customer_email or booking.guest_email
+    if is_email_enabled(db) and guest_email:
+        subject = f"Booking Confirmed - {booking.booking_ref} | {hotel_name}"
+        body = build_booking_email(
+            hotel_name, booking.guest_name, booking.booking_ref,
+            rtype, booking.rooms_count or 1,
+            ci_date, co_date, booking.nights,
+            booking.adults or 1, booking.children or 0,
+            float(booking.tariff_per_night), float(booking.total_amount),
+            float(booking.advance_amount or 0),
+            booking.advance_payment_mode or "cash",
+            booking.special_requests or "", hotel_phone)
+        send_email(db, guest_email, subject, body, event_type="booking")
+    else:
+        _log_skipped(db, "email", "booking", guest_email or "",
+                     "Email disabled or no email")
+
+
+def trigger_booking_cancelled_alerts(db: Session, booking, reason: str = ""):
+    """Send cancellation SMS + Email when a booking is cancelled."""
+    hotel_name = get_hotel_name(db)
+
+    # SMS
+    if is_sms_enabled(db) and booking.guest_phone:
+        msg = build_booking_cancelled_sms(
+            hotel_name, booking.guest_name, booking.booking_ref, reason)
+        send_sms(db, booking.guest_phone, msg, event_type="booking_cancelled")
+    else:
+        _log_skipped(db, "sms", "booking_cancelled",
+                     booking.guest_phone or "", "SMS disabled or no phone")
+
+    # Email
+    if is_email_enabled(db) and booking.guest_email:
+        subject = f"Booking Cancelled - {booking.booking_ref} | {hotel_name}"
+        body = f"""
+        <html><body style="font-family:Arial,sans-serif;background:#FDF8EE;margin:0;padding:20px">
+        <div style="max-width:500px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.1)">
+          <div style="background:#C62828;padding:30px;text-align:center">
+            <h1 style="color:#fff;margin:0;font-size:28px">{hotel_name}</h1>
+            <p style="color:#ffcdd2;margin:8px 0 0">Booking Cancellation</p>
+          </div>
+          <div style="padding:30px">
+            <p style="color:#333">Dear <strong>{booking.guest_name}</strong>,</p>
+            <p style="color:#555">Your booking <strong>{booking.booking_ref}</strong> has been cancelled.</p>
+            {'<p style="color:#555"><strong>Reason:</strong> ' + reason + '</p>' if reason else ''}
+            {('<p style="color:#2E7D32;font-weight:bold">Advance of Rs. ' + f'{float(booking.advance_amount):.2f} will be refunded as per our policy.</p>') if float(booking.advance_amount or 0) > 0 else ''}
+            <p style="color:#555">If you have any questions, please contact us.</p>
+          </div>
+        </div></body></html>"""
+        send_email(db, booking.guest_email, subject, body,
+                   event_type="booking_cancelled")
+    else:
+        _log_skipped(db, "email", "booking_cancelled",
+                     booking.guest_email or "", "Email disabled or no email")

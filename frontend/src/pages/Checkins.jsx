@@ -51,6 +51,7 @@ export default function Checkins() {
   const location = useLocation();
   const [initialRoom, setInitialRoom] = useState(null);
   const [initialCustomer, setInitialCustomer] = useState(null);
+  const [initialBooking, setInitialBooking] = useState(null);
 
   // Honour ?status=... in the URL (used by the Dashboard "Overdue" tile).
   useEffect(() => {
@@ -99,6 +100,25 @@ export default function Checkins() {
       }).catch(err => {
         console.error("Failed to load customer for auto-checkin", err);
         toast.error("Customer not found");
+      });
+    }
+  }, [location.search, showCheckinModal]);
+
+  // ?booking=ID — "Check In Guest" from the Bookings page. Loads the booking
+  // prefill payload (booking details + available rooms of the booked type)
+  // and opens the CheckinModal pre-filled from the reservation.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const bid = params.get("booking");
+    if (bid && !showCheckinModal) {
+      api.get(`/bookings/${bid}/checkin-prefill`).then(prefill => {
+        setInitialBooking(prefill);
+        setShowCheckinModal(true);
+        navigate(window.location.pathname, { replace: true });
+      }).catch(err => {
+        const msg = err?.data?.detail || err?.message || "Could not load booking";
+        toast.error(msg);
+        navigate(window.location.pathname, { replace: true });
       });
     }
   }, [location.search, showCheckinModal]);
@@ -308,8 +328,9 @@ export default function Checkins() {
       {showCheckinModal && <CheckinModal
         room={initialRoom}
         customer={initialCustomer}
-        onClose={() => { setShowCheckinModal(false); setInitialRoom(null); setInitialCustomer(null); }}
-        onSuccess={() => { setShowCheckinModal(false); setInitialRoom(null); setInitialCustomer(null); fetchCheckins(); }}
+        bookingPrefill={initialBooking}
+        onClose={() => { setShowCheckinModal(false); setInitialRoom(null); setInitialCustomer(null); setInitialBooking(null); }}
+        onSuccess={() => { setShowCheckinModal(false); setInitialRoom(null); setInitialCustomer(null); setInitialBooking(null); fetchCheckins(); }}
       />}
     </div>
   );
@@ -374,11 +395,22 @@ function InvoiceModal({ invoice, onClose, onDownload }) {
           <div><h3 className="text-xl font-bold font-playfair text-gold">Invoice</h3><p className="text-xs opacity-60 mt-1">#{invoice.invoice_number}</p></div>
           <button onClick={onClose} className="hover:bg-white/10 p-2 rounded-full"><X size={20} /></button>
         </div>
-        <div className="p-6 space-y-4">
-          <div className="flex justify-between text-sm"><span>Room Charges</span><span className="font-semibold">₹{invoice.room_charges}</span></div>
-          <div className="flex justify-between text-sm"><span>Additional</span><span className="font-semibold">₹{invoice.additional_charges}</span></div>
-          <div className="border-t pt-4 flex justify-between"><span className="text-navy font-bold text-lg">Total</span><span className="text-navy font-bold text-2xl">₹{invoice.total_amount}</span></div>
-          <div className="flex gap-3 pt-4">
+        <div className="p-6 space-y-3">
+          <div className="flex justify-between text-sm"><span>Room Charges</span><span className="font-semibold">₹{Number(invoice.room_charges || 0).toLocaleString('en-IN')}</span></div>
+          {Number(invoice.additional_charges) > 0 && (
+            <div className="flex justify-between text-sm"><span>Additional Charges</span><span className="font-semibold">₹{Number(invoice.additional_charges).toLocaleString('en-IN')}</span></div>
+          )}
+          {Number(invoice.gst_amount) > 0 && (
+            <div className="flex justify-between text-sm"><span>GST</span><span className="font-semibold">₹{Number(invoice.gst_amount).toLocaleString('en-IN')}</span></div>
+          )}
+          {Number(invoice.discount) > 0 && (
+            <div className="flex justify-between text-sm text-green-700"><span>Discount</span><span className="font-semibold">− ₹{Number(invoice.discount).toLocaleString('en-IN')}</span></div>
+          )}
+          {Number(invoice.advance_adjusted) > 0 && (
+            <div className="flex justify-between text-sm text-green-700"><span>Advance Adjusted</span><span className="font-semibold">− ₹{Number(invoice.advance_adjusted).toLocaleString('en-IN')}</span></div>
+          )}
+          <div className="border-t pt-3 flex justify-between"><span className="text-navy font-bold text-lg">Total Payable</span><span className="text-navy font-bold text-2xl">₹{Number(invoice.total_amount || 0).toLocaleString('en-IN')}</span></div>
+          <div className="flex gap-3 pt-3">
             <button onClick={onClose} className="flex-1 py-3 border rounded-2xl text-gray-600 font-bold">Done</button>
             <button onClick={() => onDownload(invoice.checkin_id || invoice.invoice_id, invoice.invoice_number)} className="flex-1 py-3 bg-navy text-white rounded-2xl font-bold flex items-center justify-center gap-2"><Download size={18} /> PDF</button>
           </div>

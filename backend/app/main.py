@@ -53,6 +53,13 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     logger.info("Starting Udumula's Grand LMS...")
     Base.metadata.create_all(bind=engine)
+    # Add any columns introduced by a new release to pre-existing tables.
+    # Safe (additive-only) and idempotent — see app/auto_migrate.py.
+    try:
+        from .auto_migrate import run_additive_migrations
+        run_additive_migrations(engine)
+    except Exception as e:
+        logger.error("Auto-migration failed: %s", e)
     seed_initial_data()
     start_scheduler()
     logger.info("Application started successfully")

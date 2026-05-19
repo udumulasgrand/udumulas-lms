@@ -163,7 +163,10 @@ export const bookingsAPI = {
   get:              id            => axiosInst.get(`/bookings/${id}`),
   upcomingArrivals: (days = 7)    => axiosInst.get("/bookings/upcoming-arrivals", { params: { days } }),
   create:           body          => axiosInst.post("/bookings", body),
+  update:           (id, body)    => axiosInst.put(`/bookings/${id}`, body),
   cancel:           (id, body)    => axiosInst.put(`/bookings/${id}/cancel`, body),
+  checkinPrefill:   id            => axiosInst.get(`/bookings/${id}/checkin-prefill`),
+  markCheckedIn:    (id, body)    => axiosInst.put(`/bookings/${id}/mark-checked-in`, body),
 };
 
 export const auditAPI = {

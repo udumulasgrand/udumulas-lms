@@ -284,15 +284,21 @@ export default function Settings() {
                         <SettingInput label="Twilio Account SID" value={s("twilio_account_sid")} onChange={v => updateSetting("twilio_account_sid", v)} disabled={!isAdmin} />
                         <SecretInput label="Auth Token" settingKey="twilio_auth_token" value={s("twilio_auth_token")} onChange={v => updateSetting("twilio_auth_token", v)} showSecrets={showSecrets} setShowSecrets={setShowSecrets} disabled={!isAdmin} />
                         <SettingInput label="Twilio From Number" value={s("sms_from_number")} onChange={v => updateSetting("sms_from_number", v)} disabled={!isAdmin} />
-                        <div className="flex items-end">
+                        {/* Test SMS is sent to this number. Required for the
+                            "Test SMS" button — without it the test fails with
+                            "No admin_phone configured". */}
+                        <SettingInput label="Test Recipient Phone" value={s("admin_phone")} onChange={v => updateSetting("admin_phone", v)} disabled={!isAdmin} />
+                        <div className="col-span-2 flex items-center gap-3">
                           <button
                             onClick={() => handleTestAlert("sms")}
-                            disabled={testingAlert === "sms"}
-                            className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 rounded-xl text-sm hover:bg-blue-100 transition-colors disabled:opacity-60"
+                            disabled={testingAlert === "sms" || !s("admin_phone")}
+                            title={!s("admin_phone") ? "Enter a Test Recipient Phone first" : "Send a test SMS"}
+                            className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 rounded-xl text-sm hover:bg-blue-100 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                           >
                             {testingAlert === "sms" ? <RefreshCw size={14} className="animate-spin" /> : <Wifi size={14} />}
                             Test SMS
                           </button>
+                          <p className="text-xs text-gray-400">A test SMS goes to the Test Recipient Phone above.</p>
                         </div>
                       </div>
                     )}
@@ -315,15 +321,19 @@ export default function Settings() {
                         <SettingInput label="SMTP Password" type="password" value={s("smtp_password")} onChange={v => updateSetting("smtp_password", v)} disabled={!isAdmin} />
                         <SettingInput label="From Name" value={s("email_from_name")} onChange={v => updateSetting("email_from_name", v)} disabled={!isAdmin} />
                         <SettingInput label="From Email" type="email" value={s("email_from_address")} onChange={v => updateSetting("email_from_address", v)} disabled={!isAdmin} />
+                        {/* Test email is sent to this address. */}
+                        <SettingInput label="Test Recipient Email" type="email" value={s("admin_email")} onChange={v => updateSetting("admin_email", v)} disabled={!isAdmin} />
                         <div className="flex items-end col-span-2">
                           <button
                             onClick={() => handleTestAlert("email")}
-                            disabled={testingAlert === "email"}
-                            className="flex items-center gap-2 px-4 py-2 bg-purple-50 text-purple-700 rounded-xl text-sm hover:bg-purple-100 transition-colors disabled:opacity-60"
+                            disabled={testingAlert === "email" || !s("admin_email")}
+                            title={!s("admin_email") ? "Enter a Test Recipient Email first" : "Send a test email"}
+                            className="flex items-center gap-2 px-4 py-2 bg-purple-50 text-purple-700 rounded-xl text-sm hover:bg-purple-100 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                           >
                             {testingAlert === "email" ? <RefreshCw size={14} className="animate-spin" /> : <Wifi size={14} />}
                             Send Test Email
                           </button>
+                          <p className="text-xs text-gray-400 ml-3">A test email goes to the Test Recipient Email above.</p>
                         </div>
                       </div>
                     )}

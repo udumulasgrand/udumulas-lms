@@ -146,18 +146,27 @@ def customer_to_dict(c: Customer, include_history: bool = False):
 @router.get("/autocomplete")
 def autocomplete_customer(phone: str = Query(...), db: Session = Depends(get_db),
                            current_user=Depends(get_current_user)):
-    if len(phone) < 4:
+    """Search customers by phone number or name. Returns up to 10 matches."""
+    q = phone.strip()
+    if len(q) < 3:
         return []
+    like = f"%{q}%"
+    from sqlalchemy import or_
     customers = db.query(Customer).filter(
-        Customer.phone.like(f"%{phone}%"),
         Customer.is_active == True,
-        Customer.blacklisted == False
+        or_(
+            Customer.phone.like(like),
+            Customer.first_name.ilike(like),
+            Customer.last_name.ilike(like),
+            (Customer.first_name + " " + Customer.last_name).ilike(like),
+        )
     ).limit(10).all()
     def _last_room(c):
         sc = sorted(c.checkins or [], key=lambda x: x.checkin_datetime, reverse=True) if c.checkins else []
         return sc[0].room.room_number if sc and sc[0].room else None
     return [{"customer_id": c.customer_id, "full_name": f"{c.first_name} {c.last_name}",
              "phone": c.phone, "total_visits": c.total_visits,
+             "is_vip": c.is_vip, "blacklisted": c.blacklisted,
              "last_room": _last_room(c)} for c in customers]
 
 

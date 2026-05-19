@@ -165,9 +165,13 @@ def _booking_brief(b: Booking) -> Dict:
         "checkin_date": b.checkin_date.isoformat() if b.checkin_date else None,
         "checkout_date": b.checkout_date.isoformat() if b.checkout_date else None,
         "nights": b.nights,
+        "rooms_count": b.rooms_count or 1,
         "room_type": _enum_val(b.room_type_requested),
         "room_number": b.room.room_number if b.room else None,
+        "tariff_per_night": float(b.tariff_per_night or 0),
         "total_amount": float(b.total_amount or 0),
+        "advance_amount": float(b.advance_amount or 0),
+        "balance_due": float(b.total_amount or 0) - float(b.advance_amount or 0),
     }
 
 
@@ -909,8 +913,11 @@ async def checkout_guest(ctx: ToolContext, checkin_id: int,
 @tool(
     name="create_booking",
     description=(
-        "Create a future reservation (not an immediate check-in). For walk-ins, use "
-        "create_checkin instead. Use ISO dates."
+        "Create a future reservation (not an immediate check-in). Use this when a "
+        "caller asks to book rooms in advance. For walk-ins arriving now, use "
+        "create_checkin instead. Supports booking several rooms of the same type "
+        "under one reservation (rooms_count) and recording an advance/prepayment "
+        "(advance_amount). Use ISO dates (YYYY-MM-DD)."
     ),
     input_schema={
         "type": "object",
@@ -922,11 +929,18 @@ async def checkout_guest(ctx: ToolContext, checkin_id: int,
             "guest_email": {"type": "string"},
             "room_type": {"type": "string",
                           "enum": ["deluxe_ac", "ac", "non_ac", "house"]},
+            "rooms_count": {"type": "integer", "default": 1, "minimum": 1, "maximum": 20,
+                            "description": "How many rooms of this type to reserve."},
             "checkin_date": {"type": "string", "format": "date"},
             "checkout_date": {"type": "string", "format": "date"},
             "adults": {"type": "integer", "default": 1, "minimum": 1},
             "children": {"type": "integer", "default": 0, "minimum": 0},
-            "tariff_per_night": {"type": "number"},
+            "tariff_per_night": {"type": "number",
+                                 "description": "Rent per room per night."},
+            "advance_amount": {"type": "number", "default": 0,
+                               "description": "Advance/prepayment collected now."},
+            "advance_payment_mode": {"type": "string", "default": "cash",
+                                     "enum": ["cash", "card", "upi", "online"]},
             "special_requests": {"type": "string"},
         },
     },
@@ -935,7 +949,8 @@ async def checkout_guest(ctx: ToolContext, checkin_id: int,
 async def create_booking(ctx: ToolContext, guest_name, guest_phone, room_type,
                          checkin_date, checkout_date, tariff_per_night,
                          guest_email=None, adults=1, children=0,
-                         special_requests=None):
+                         rooms_count=1, advance_amount=0,
+                         advance_payment_mode="cash", special_requests=None):
     phone = re.sub(r"\D", "", str(guest_phone or ""))
     if len(phone) != 10:
         raise ToolError("Phone must be 10 digits.")
@@ -946,11 +961,20 @@ async def create_booking(ctx: ToolContext, guest_name, guest_phone, room_type,
         raise ToolError("Dates must be ISO format YYYY-MM-DD.")
     if co <= ci:
         raise ToolError("checkout_date must be after checkin_date.")
+    if ci < date.today():
+        raise ToolError("checkin_date cannot be in the past.")
     if room_type not in [t.value for t in RoomType]:
         raise ToolError(f"Invalid room_type: {room_type}")
+    if float(tariff_per_night) <= 0:
+        raise ToolError("tariff_per_night must be positive.")
 
+    rooms_count = max(1, int(rooms_count or 1))
     nights = (co - ci).days
-    total = round(float(tariff_per_night) * nights, 2)
+    # Total covers every room for every night.
+    total = round(float(tariff_per_night) * nights * rooms_count, 2)
+    advance = round(max(0.0, float(advance_amount or 0)), 2)
+    if advance > total:
+        raise ToolError(f"Advance (₹{advance}) cannot exceed booking total (₹{total}).")
 
     db = ctx.db
     today = datetime.utcnow()
@@ -972,13 +996,17 @@ async def create_booking(ctx: ToolContext, guest_name, guest_phone, room_type,
         guest_phone=phone,
         guest_email=guest_email,
         room_type_requested=RoomType(room_type),
+        rooms_count=rooms_count,
         checkin_date=ci,
         checkout_date=co,
         nights=nights,
         adults=adults, children=children,
         tariff_per_night=Decimal(str(tariff_per_night)),
         total_amount=Decimal(str(total)),
-        payment_status="unpaid",
+        advance_amount=Decimal(str(advance)),
+        advance_payment_mode=advance_payment_mode or "cash",
+        payment_status=("paid" if total > 0 and advance >= total
+                        else "partial" if advance > 0 else "unpaid"),
         status=BookingStatus.confirmed,
         special_requests=special_requests,
         created_by_user_id=ctx.user.user_id,
@@ -988,8 +1016,14 @@ async def create_booking(ctx: ToolContext, guest_name, guest_phone, room_type,
     db.refresh(b)
     ctx.audit(action="booking.created", entity_type="booking",
               entity_id=b.booking_id,
-              details={"ref": booking_ref, "guest": guest_name})
-    return {"ok": True, "booking": _booking_brief(b)}
+              details={"ref": booking_ref, "guest": guest_name,
+                       "rooms": rooms_count, "advance": advance})
+    return {"ok": True, "booking": _booking_brief(b),
+            "summary": (f"Booked {rooms_count} {room_type.replace('_', ' ')} room(s) "
+                        f"for {guest_name}, {ci.isoformat()} to {co.isoformat()} "
+                        f"({nights} night(s)). Total ₹{total:.0f}, "
+                        f"advance ₹{advance:.0f}, balance ₹{total - advance:.0f}. "
+                        f"Reference {booking_ref}.")}
 
 
 @tool(

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { checkinsAPI, customersAPI, roomsAPI } from '../../services/api'
+import { checkinsAPI, customersAPI, roomsAPI, bookingsAPI } from '../../services/api'
 import { toast } from 'react-toastify'
 import { X, Upload, Star, Plus, Trash2, Edit2, Ban, ShieldCheck } from 'lucide-react'
 import { useSettings } from '../../context/SettingsContext'
@@ -42,8 +42,13 @@ function defaultRentFor(room, settings) {
   return parseFloat(room.base_tariff) || 0
 }
 
-export default function CheckinModal({ room, customer: initialCustomer, onClose, onSuccess }) {
+export default function CheckinModal({ room, customer: initialCustomer, bookingPrefill, onClose, onSuccess }) {
   const { settings, refresh: refreshSettings } = useSettings()
+
+  // When this check-in originates from a confirmed booking, we keep the
+  // booking around so we can: pre-fill the form, carry the advance into the
+  // stay, link the records, and mark the booking checked-in afterwards.
+  const linkedBooking = bookingPrefill?.booking || null
 
   // ── Multi-room support (R3) ──────────────────────────────────────────
   // `selectedRooms` is the source of truth for which rooms are being checked
@@ -98,6 +103,49 @@ export default function CheckinModal({ room, customer: initialCustomer, onClose,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCustomer])
 
+  // ── Pre-fill from a booking ("Check In Guest" on the Bookings page) ──
+  // The booking gives us guest details, the room type, the tariff, the
+  // number of rooms reserved, and the advance already collected.
+  useEffect(() => {
+    if (!bookingPrefill || !linkedBooking) return
+    const b = linkedBooking
+
+    // Guest details from the reservation.
+    setForm(f => ({
+      ...f,
+      first_name: (b.guest_name || '').split(' ')[0] || b.guest_name || '',
+      last_name: (b.guest_name || '').split(' ').slice(1).join(' ') || '',
+      phone: b.guest_phone || '',
+      email: b.guest_email || '',
+      members_count: Math.max(1, (b.adults || 1) + (b.children || 0)),
+      special_notes: b.special_requests || '',
+      payment_mode: b.advance_payment_mode || 'cash',
+    }))
+
+    // If the booking guest matches an existing customer, load the full
+    // record (collapses guest fields, picks up ID-on-file).
+    if (bookingPrefill.matched_customer_id) {
+      handleSelectCustomer({ customer_id: bookingPrefill.matched_customer_id })
+    }
+
+    // Pre-fill the room rows: one row per reserved room, defaulting the rent
+    // to the booking's tariff. Reception still picks which physical rooms.
+    const needed = bookingPrefill.rooms_needed || b.rooms_count || 1
+    const tariff = String(b.tariff_per_night || '')
+    const avail = bookingPrefill.available_rooms || []
+    const rows = []
+    for (let i = 0; i < needed; i++) {
+      const pick = avail[i]
+      rows.push({
+        room_id: pick ? String(pick.room_id) : '',
+        tariff_per_night: tariff,
+        deposit_amount: tariff,
+      })
+    }
+    setSelectedRooms(rows.length ? rows : [{ room_id: '', tariff_per_night: tariff, deposit_amount: tariff }])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookingPrefill])
+
   // ── Pre-fill rent/deposit on the initial room once we have settings ───
   useEffect(() => {
     if (!room) return
@@ -124,7 +172,7 @@ export default function CheckinModal({ room, customer: initialCustomer, onClose,
 
   // ── Phone autocomplete ───────────────────────────────────────────────
   useEffect(() => {
-    if (form.phone.length < 4) { setSuggestions([]); return }
+    if (form.phone.length < 3) { setSuggestions([]); return }
     setSearching(true)
     const t = setTimeout(() => {
       customersAPI.autocomplete(form.phone)
@@ -200,6 +248,40 @@ export default function CheckinModal({ room, customer: initialCustomer, onClose,
     if (step === 'preview' || isFormDirty()) setShowCloseConfirm(true)
     else onClose()
   }
+
+  const handleCheckinChange = (newCheckin) => {
+    setForm(prev => {
+      const currentCheckin = prev.checkin_datetime;
+      const currentCheckout = prev.expected_checkout;
+      
+      let nextCheckout = currentCheckout;
+      
+      if (currentCheckin && currentCheckout) {
+        const msDiff = new Date(currentCheckout) - new Date(currentCheckin);
+        if (msDiff > 0) {
+          // Maintain the same duration
+          const newCheckoutDate = new Date(new Date(newCheckin).getTime() + msDiff);
+          nextCheckout = toDateTimeLocalInput(newCheckoutDate);
+        } else {
+          // If previous was invalid or 0, set to +24h
+          const d = new Date(newCheckin);
+          d.setDate(d.getDate() + 1);
+          nextCheckout = toDateTimeLocalInput(d);
+        }
+      } else {
+        // Fallback
+        const d = new Date(newCheckin);
+        d.setDate(d.getDate() + 1);
+        nextCheckout = toDateTimeLocalInput(d);
+      }
+      
+      return {
+        ...prev,
+        checkin_datetime: newCheckin,
+        expected_checkout: nextCheckout
+      };
+    });
+  };
 
   // ── Validation ───────────────────────────────────────────────────────
   const validate = () => {
@@ -279,10 +361,34 @@ export default function CheckinModal({ room, customer: initialCustomer, onClose,
       fd.append('deposit_amount', String(roomsPayload[0].deposit_amount))
       fd.append('tariff_per_night', String(roomsPayload[0].tariff_per_night))
 
+      // Booking-linked check-in: pass the booking id and the advance already
+      // collected, so the backend links the records and credits the bill.
+      if (linkedBooking) {
+        fd.append('booking_id', String(linkedBooking.booking_id))
+        if (linkedBooking.advance_amount > 0) {
+          fd.append('advance_paid', String(linkedBooking.advance_amount))
+        }
+      }
+
       if (idFile) fd.append('id_proof', idFile)
 
       const res = await checkinsAPI.create(fd)
       const count = res?.data?.count ?? roomsPayload.length
+
+      // Mark the linked booking checked-in (idempotent; the backend also
+      // sets this, but this also links the first checkin row explicitly).
+      if (linkedBooking) {
+        try {
+          await bookingsAPI.markCheckedIn(linkedBooking.booking_id, {
+            checkin_id: res?.data?.checkin_id,
+          })
+        } catch (e) {
+          // Non-fatal — the booking status is already set server-side during
+          // create_checkin. Just log.
+          console.warn('mark-checked-in follow-up failed', e)
+        }
+      }
+
       toast.success(
         count > 1
           ? `✅ ${count} rooms checked in for ${form.first_name}`
@@ -356,6 +462,24 @@ export default function CheckinModal({ room, customer: initialCustomer, onClose,
 
         {step === 'form' ? (
         <form onSubmit={handleReview} className="p-6 space-y-5">
+
+          {/* Booking-linked banner — shown when checking in from a reservation */}
+          {linkedBooking && (
+            <div className="bg-blue-50 border-2 border-blue-200 rounded-xl p-4">
+              <p className="font-semibold text-navy text-sm flex items-center gap-2">
+                📋 Checking in from booking {linkedBooking.booking_ref}
+              </p>
+              <p className="text-xs text-gray-600 mt-1">
+                {linkedBooking.rooms_count || 1} room(s) reserved ·{' '}
+                {linkedBooking.checkin_date} → {linkedBooking.checkout_date}
+                {linkedBooking.advance_amount > 0 && (
+                  <> · <span className="text-green-700 font-semibold">
+                    ₹{Number(linkedBooking.advance_amount).toLocaleString('en-IN')} advance
+                  </span> will be credited at checkout</>
+                )}
+              </p>
+            </div>
+          )}
 
           {/* ── Phone search (always at top — quickest path) ─────────── */}
           <div className="relative">
@@ -657,7 +781,7 @@ export default function CheckinModal({ room, customer: initialCustomer, onClose,
               <input type="datetime-local" step="900"
                 className={`input-field ${errors.checkin_datetime ? 'border-red-400' : ''}`}
                 value={form.checkin_datetime}
-                onChange={e => setForm({ ...form, checkin_datetime: e.target.value })} />
+                onChange={e => handleCheckinChange(e.target.value)} />
               {errors.checkin_datetime && <p className="text-red-500 text-xs mt-1">{errors.checkin_datetime}</p>}
             </div>
             <div>
@@ -772,6 +896,15 @@ export default function CheckinModal({ room, customer: initialCustomer, onClose,
                 <p className="text-xs text-gray-500">Estimated room charges</p>
                 <p className="text-sm font-semibold">₹{totalEstimate.toLocaleString('en-IN')}</p>
               </div>
+              {linkedBooking && linkedBooking.advance_amount > 0 && (
+                <div className="col-span-2">
+                  <p className="text-xs text-gray-500">Advance already paid (credited at checkout)</p>
+                  <p className="text-sm font-semibold text-green-700">
+                    − ₹{Number(linkedBooking.advance_amount).toLocaleString('en-IN')}
+                    <span className="text-gray-400 font-normal"> ({linkedBooking.advance_payment_mode})</span>
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
