@@ -4,6 +4,7 @@ import { Calendar, Search, Filter, RefreshCw, ExternalLink, X, Building2, LogIn,
 import { toast } from 'react-toastify'
 import { bookingsAPI } from '../services/api'
 import BookingModal from '../components/bookings/BookingModal'
+import GuestSearchInput from '../components/GuestSearchInput'
 
 const STATUS_COLORS = {
   pending:    'bg-amber-100 text-amber-800',
@@ -85,11 +86,13 @@ export default function Bookings() {
       {/* Filters */}
       <div className="card py-4">
         <div className="flex flex-wrap gap-3 items-center">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input className="input-field pl-9" placeholder="Search ref, guest name, phone..."
-                   value={filters.search}
-                   onChange={e => setFilters({ ...filters, search: e.target.value })} />
+          <div className="flex-1 min-w-[200px]">
+            <GuestSearchInput
+              value={filters.search}
+              onChange={v => setFilters({ ...filters, search: v })}
+              onSelect={(customer) => { setFilters({ ...filters, search: customer.phone }); setPage(1) }}
+              placeholder="Search ref, guest name, phone..."
+            />
           </div>
           <select className="input-field" value={filters.status}
                   onChange={e => { setFilters({ ...filters, status: e.target.value }); setPage(1) }}>

@@ -5,6 +5,7 @@ import { api } from "../services/api";
 import { toast } from "react-toastify";
 import CheckinModal from "../components/checkins/CheckinModal";
 import { formatDateTime } from "../utils/datetime";
+import GuestSearchInput from "../components/GuestSearchInput";
 
 export default function Checkins() {
   const navigate = useNavigate();
@@ -196,10 +197,13 @@ export default function Checkins() {
               </button>
             ))}
           </div>
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input type="text" placeholder="Search guest, room..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
-              className="w-full sm:w-64 pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-xl focus:border-gold outline-none" />
+          <div className="w-full sm:w-72">
+            <GuestSearchInput
+              value={search}
+              onChange={v => { setSearch(v); setPage(1); }}
+              onSelect={(customer) => { setSearch(customer.phone); setPage(1); }}
+              placeholder="Search guest, room..."
+            />
           </div>
         </div>
       </div>

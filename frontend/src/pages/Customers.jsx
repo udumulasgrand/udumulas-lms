@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import { formatDateTime, formatDate } from "../utils/datetime";
 
 import AddCustomerModal from "../components/customers/AddCustomerModal";
+import GuestSearchInput from "../components/GuestSearchInput";
 
 export default function Customers() {
   const navigate = useNavigate();
@@ -131,21 +132,12 @@ export default function Customers() {
               + NEW CUSTOMER
             </button>
           </div>
-          <div className="relative">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search by name, phone, city..."
-              value={search}
-              onChange={e => { setSearch(e.target.value); setPage(1); }}
-              className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:border-gold"
-            />
-            {search && (
-              <button onClick={() => { setSearch(""); setPage(1); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
-                <X size={14} />
-              </button>
-            )}
-          </div>
+          <GuestSearchInput
+            value={search}
+            onChange={v => { setSearch(v); setPage(1); }}
+            onSelect={(customer) => { setSearch(customer.phone); setPage(1); }}
+            placeholder="Search by name, phone, city..."
+          />
           <div className="flex gap-1 overflow-x-auto no-scrollbar">
             {[["all", "All"], ["staying", "Staying"], ["vip", "VIP"], ["blacklisted", "Blacklisted"]].map(([val, label]) => (
               <button

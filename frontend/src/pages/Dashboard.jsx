@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pi
 import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap, Ban, Wrench, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
+import GuestSearchInput from '../components/GuestSearchInput'
 
 const COLORS = ['#2E7D32', '#C62828', '#1565C0', '#E65100']
 
@@ -110,25 +111,20 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Quick Search */}
+      {/* Quick Search with Autocomplete */}
       <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-        <div className="relative max-w-2xl mx-auto">
-          <Search size={20} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
+        <div className="relative max-w-2xl mx-auto flex gap-3">
+          <GuestSearchInput
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={setSearchTerm}
+            onSelect={(customer) => navigate(`/customers?search=${customer.phone}`)}
             placeholder="Quick search guest by name or phone..."
-            className="w-full pl-12 pr-32 py-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-base shadow-sm transition-all placeholder-slate-400"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                navigate(`/customers?search=${searchTerm}`)
-              }
-            }}
+            className="flex-1"
+            inputClassName="py-4 text-base pl-12 pr-4"
           />
-          <button 
+          <button
             onClick={() => navigate(`/customers?search=${searchTerm}`)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 bg-slate-900 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm"
+            className="bg-slate-900 text-white px-6 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm whitespace-nowrap"
           >
             Search
           </button>
