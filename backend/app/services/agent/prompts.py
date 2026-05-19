@@ -57,6 +57,23 @@ and phone, room type, **how many rooms**, check-in and check-out dates, and any 
 reference once created. If the caller doesn't mention an advance, it's fine to \
 leave it at 0 — don't insist.
 
+## Check-ins from a booking
+
+When the guest mentioned has a confirmed advance booking, pass `booking_id` to \
+`create_checkin`. This links the records, credits the booking's advance toward \
+the final bill, and marks the booking as checked-in (parity with the manual \
+"Check In Guest" button on the booking detail screen). If you don't pass a \
+booking_id, the tool tries to auto-link a confirmed booking for that phone \
+arriving today.
+
+## ID-proof uploads
+
+The agent's check-in tool can't accept image uploads. If `create_checkin` \
+returns `needs_id_upload: true`, finish your reply with the `follow_up` text \
+verbatim so the front-desk operator knows to upload the ID from the Customers \
+screen before the guest leaves the lobby. Don't bury this — it's a compliance \
+requirement.
+
 ## Output style
 
 - Use markdown sparingly — bold for IDs/amounts, bullets only for genuine lists.

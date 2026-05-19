@@ -46,7 +46,13 @@ export default function Checkins() {
   useEffect(() => {
     fetchCheckins();
     const interval = setInterval(fetchCheckins, 60000);
-    return () => clearInterval(interval);
+    // Refetch when the AI agent creates a check-in / checks someone out.
+    const onAgentChange = () => fetchCheckins();
+    window.addEventListener('lms:agent:data_changed', onAgentChange);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('lms:agent:data_changed', onAgentChange);
+    };
   }, [fetchCheckins]);
 
   const location = useLocation();

@@ -7,6 +7,21 @@ import { toast } from 'react-toastify'
 import ToolCallCard from './ToolCallCard'
 import { streamChat, streamConfirm, agentAPI } from '../../services/agent'
 
+// Write tools whose success should trigger an immediate re-fetch on any open
+// list screens. Keep in sync with the @tool(..., write=True) registrations in
+// backend/app/services/agent/tools.py.
+const AGENT_WRITE_TOOLS = new Set([
+  'set_room_state',
+  'create_customer',
+  'create_checkin',
+  'checkout_guest',
+  'create_booking',
+  'cancel_booking',
+  'set_customer_vip',
+  'send_custom_alert',
+  'set_agency_status',
+])
+
 /**
  * AgentChat — sliding panel, full conversation interface.
  *
@@ -194,6 +209,15 @@ export default function AgentChat({ open, onClose }) {
         updateBlock(asstMsgId, ev.data.id, {
           status: 'done', result: ev.data.result, ok: ev.data.ok !== false,
         })
+        // Tell any open list screens (Dashboard, Rooms, Bookings, Checkins,
+        // Customers, Alerts) to re-fetch so their data doesn't go stale right
+        // after the agent mutates something. Only fire for *write* tools that
+        // actually changed state — read tools don't need a refresh.
+        if (AGENT_WRITE_TOOLS.has(ev.data.name) && ev.data.ok !== false) {
+          window.dispatchEvent(new CustomEvent('lms:agent:data_changed', {
+            detail: { tool: ev.data.name, result: ev.data.result },
+          }))
+        }
         break
       case 'tool_error':
         updateBlock(asstMsgId, ev.data.id, {

@@ -65,6 +65,13 @@ export default function Customers() {
 
   useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
 
+  // Refetch when the AI agent creates/edits a customer or flips a VIP flag.
+  useEffect(() => {
+    const onAgentChange = () => fetchCustomers();
+    window.addEventListener('lms:agent:data_changed', onAgentChange);
+    return () => window.removeEventListener('lms:agent:data_changed', onAgentChange);
+  }, [fetchCustomers]);
+
   const fetchHistory = async (customerId) => {
     setHistoryLoading(true);
     try {

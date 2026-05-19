@@ -65,6 +65,13 @@ export default function Bookings() {
 
   useEffect(() => { load() }, [filters, page])
 
+  // Refetch when the AI agent creates/cancels/edits a booking.
+  useEffect(() => {
+    const onAgentChange = () => load()
+    window.addEventListener('lms:agent:data_changed', onAgentChange)
+    return () => window.removeEventListener('lms:agent:data_changed', onAgentChange)
+  }, [filters, page])
+
   const clearDateFilter = () => {
     const next = new URLSearchParams(searchParams)
     next.delete('date')

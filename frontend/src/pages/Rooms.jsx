@@ -62,6 +62,13 @@ export default function Rooms() {
     fetchRooms()
   }, [fetchRooms])
 
+  // Refetch when the AI agent mutates room/check-in state.
+  useEffect(() => {
+    const onAgentChange = () => fetchRooms()
+    window.addEventListener('lms:agent:data_changed', onAgentChange)
+    return () => window.removeEventListener('lms:agent:data_changed', onAgentChange)
+  }, [fetchRooms])
+
   const handleRoomClick = (room) => {
     setDetailModal(room)
   }

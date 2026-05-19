@@ -59,10 +59,17 @@ export default function Dashboard() {
     // "checked in from Rooms, now looking at Dashboard" case so counts
     // don't look stale until the next 2-minute tick.
     const onFocus = () => fetchDashboard()
+    // The AI agent emits `lms:agent:data_changed` after any write tool
+    // succeeds — refresh so the dashboard reflects agent-driven mutations
+    // (check-ins, room state changes, bookings, etc.) immediately instead of
+    // waiting for the 2-minute tick.
+    const onAgentChange = () => fetchDashboard()
     window.addEventListener('focus', onFocus)
+    window.addEventListener('lms:agent:data_changed', onAgentChange)
     return () => {
       clearInterval(interval)
       window.removeEventListener('focus', onFocus)
+      window.removeEventListener('lms:agent:data_changed', onAgentChange)
     }
   }, [])
 

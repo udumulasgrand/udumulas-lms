@@ -654,7 +654,9 @@ async def create_customer(ctx: ToolContext, first_name, last_name, phone,
         "Check a guest into a room. The guest must already exist (use search_customers "
         "or create_customer first). Tariff is automatically taken from settings unless "
         "overridden. expected_checkout accepts 'YYYY-MM-DDTHH:MM' (preferred, includes "
-        "checkout time) or 'YYYY-MM-DD' (defaults to noon). Defaults to check-in + 24h."
+        "checkout time) or 'YYYY-MM-DD' (defaults to noon). Defaults to check-in + 24h. "
+        "If the guest has a confirmed advance booking pass booking_id to link them; the "
+        "booking's advance payment is credited and the booking is marked checked_in."
     ),
     input_schema={
         "type": "object",
@@ -662,6 +664,8 @@ async def create_customer(ctx: ToolContext, first_name, last_name, phone,
         "properties": {
             "customer_id": {"type": "integer"},
             "room_id": {"type": "integer"},
+            "booking_id": {"type": "integer",
+                           "description": "Optional: link this check-in to a confirmed advance booking."},
             "members_count": {"type": "integer", "default": 1, "minimum": 1},
             "deposit_amount": {"type": "number", "minimum": 0},
             "expected_checkout": {"type": "string",
@@ -676,6 +680,7 @@ async def create_customer(ctx: ToolContext, first_name, last_name, phone,
     write=True,
 )
 async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
+                         booking_id: Optional[int] = None,
                          members_count: int = 1,
                          deposit_amount: Optional[float] = None,
                          expected_checkout: Optional[str] = None,
@@ -709,6 +714,31 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
     if room.status != RoomStatus.available:
         raise ToolError(f"Room {room.room_number} is not available "
                         f"(status: {_enum_val(room.status)}).")
+
+    # ── Resolve linked booking (parity with manual UI flow) ──────────────
+    # If the caller passed booking_id, validate it; otherwise auto-detect a
+    # confirmed/pending booking that matches this customer arriving today so
+    # we don't create a duplicate reservation alongside the check-in.
+    linked_booking = None
+    if booking_id:
+        linked_booking = db.query(Booking).filter(Booking.booking_id == booking_id).first()
+        if not linked_booking:
+            raise ToolError(f"Booking #{booking_id} not found.")
+        if linked_booking.checkin or linked_booking.status == BookingStatus.checked_in:
+            raise ToolError(f"Booking {linked_booking.booking_ref} is already checked in.")
+        if linked_booking.guest_phone and linked_booking.guest_phone != customer.phone:
+            raise ToolError(
+                f"Booking {linked_booking.booking_ref} is for phone "
+                f"{linked_booking.guest_phone}, not {customer.phone}."
+            )
+    else:
+        today = date.today()
+        linked_booking = (db.query(Booking)
+                          .filter(Booking.guest_phone == customer.phone,
+                                  Booking.status.in_([BookingStatus.confirmed,
+                                                      BookingStatus.pending]),
+                                  Booking.checkin_date == today)
+                          .order_by(Booking.created_at).first())
 
     # Tariff: explicit > settings > base_tariff
     if tariff_per_night is None:
@@ -746,13 +776,21 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
         # Default = check-in time + 24 hours (lodge convention).
         exp_co = datetime.now() + timedelta(days=1)
 
+    # Credit booking advance toward the stay so the final bill matches the
+    # UI's "from booking" check-in flow.
+    advance_paid = 0.0
+    if linked_booking:
+        advance_paid = float(linked_booking.advance_amount or 0)
+
     ch = Checkin(
         customer_id=customer.customer_id,
         room_id=room.room_id,
+        booking_id=linked_booking.booking_id if linked_booking else None,
         checkin_datetime=datetime.utcnow(),
         expected_checkout=exp_co,
         members_count=members_count,
         deposit_amount=Decimal(str(deposit_amount)),
+        advance_paid=Decimal(str(advance_paid)),
         tariff_per_night=Decimal(str(tariff_per_night)),
         payment_mode=payment_mode,
         status=CheckinStatus.active,
@@ -764,12 +802,23 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
     room.status = RoomStatus.occupied
     room.housekeeping_clean = False
     customer.total_visits = (customer.total_visits or 0) + 1
+    if linked_booking:
+        linked_booking.status = BookingStatus.checked_in
+        if linked_booking.room_id is None:
+            linked_booking.room_id = room.room_id
     db.commit()
     db.refresh(ch)
 
     ctx.audit(action="checkin.created", entity_type="checkin",
               entity_id=ch.checkin_id,
-              details={"room": room.room_number, "guest_id": customer.customer_id})
+              details={"room": room.room_number,
+                       "guest_id": customer.customer_id,
+                       "booking_id": linked_booking.booking_id if linked_booking else None})
+    if linked_booking:
+        ctx.audit(action="booking.checked_in", entity_type="booking",
+                  entity_id=linked_booking.booking_id,
+                  details={"checkin_id": ch.checkin_id,
+                           "booking_ref": linked_booking.booking_ref})
 
     # Trigger checkin alerts (best effort, non-blocking) — pass full args
     try:
@@ -779,9 +828,30 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
     except Exception as e:
         logger.warning(f"Checkin alert dispatch failed: {e}")
 
-    return {"ok": True, "checkin": _checkin_brief(ch),
-            "applied_tariff": float(tariff_per_night),
-            "applied_deposit": float(deposit_amount)}
+    # The UI's manual check-in accepts an ID-proof image; the agent's JSON
+    # tool API does not. Surface this gap so the assistant can ask the user
+    # to upload the ID from the Customers screen instead of silently leaving
+    # a compliance hole.
+    needs_id_upload = not bool(customer.id_proof_path)
+
+    result = {
+        "ok": True, "checkin": _checkin_brief(ch),
+        "applied_tariff": float(tariff_per_night),
+        "applied_deposit": float(deposit_amount),
+        "needs_id_upload": needs_id_upload,
+        "customer_id": customer.customer_id,
+    }
+    if linked_booking:
+        result["linked_booking_ref"] = linked_booking.booking_ref
+        result["advance_credited"] = advance_paid
+    if needs_id_upload:
+        result["follow_up"] = (
+            f"ID proof image is missing for {customer.first_name} "
+            f"{customer.last_name}. Please upload it from "
+            f"Customers → {customer.phone} → Upload ID before "
+            f"the guest leaves the lobby."
+        )
+    return result
 
 
 @tool(

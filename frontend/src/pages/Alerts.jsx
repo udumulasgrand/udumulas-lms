@@ -60,6 +60,13 @@ export default function Alerts() {
     fetchStats();
   }, [fetchAlerts]);
 
+  // Refetch when the AI agent queues a custom SMS/email alert.
+  useEffect(() => {
+    const onAgentChange = () => { fetchAlerts(); fetchStats(); };
+    window.addEventListener('lms:agent:data_changed', onAgentChange);
+    return () => window.removeEventListener('lms:agent:data_changed', onAgentChange);
+  }, [fetchAlerts]);
+
   const handleRetry = async (alertId) => {
     try {
       await api.post(`/alerts/${alertId}/retry`);
