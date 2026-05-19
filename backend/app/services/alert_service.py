@@ -2,6 +2,7 @@
 Alert Service - Parameter-based notification system.
 Checks settings to determine if SMS/Email/None should be sent.
 """
+import re
 import smtplib
 import os
 import logging
@@ -14,6 +15,58 @@ from sqlalchemy.orm import Session
 from ..models import Alert, AlertType, AlertEvent, AlertStatus, Checkin, Customer, Room, Setting
 
 logger = logging.getLogger(__name__)
+
+
+# ─── Recipient validation ────────────────────────────────────────────────
+# This product is deployed in India, so we deliberately restrict SMS
+# recipients to Indian mobile numbers. Twilio geo-permissions, DLT
+# registration, and our sender-ID configuration are all India-specific —
+# letting a non-Indian E.164 number through would either silently fail at
+# the carrier or burn money on an undeliverable international SMS.
+
+_INDIAN_MOBILE_RE = re.compile(r"^[6-9]\d{9}$")
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
+
+
+def normalize_indian_phone(raw: str) -> str:
+    """Return a canonical +91XXXXXXXXXX form for an Indian mobile.
+
+    Accepted inputs (after stripping spaces, dashes, parens, dots):
+      - 10 digits starting 6/7/8/9            (9876543210)
+      - 11 digits, leading 0 + 10-digit mobile (09876543210)
+      - 12 digits with 91 prefix              (919876543210)
+      - +919876543210
+    Anything else — empty, junk, landline, or another country code —
+    raises ValueError with the exact reason so the caller can persist
+    it as the alert's error_message.
+    """
+    if raw is None:
+        raise ValueError("Phone number is empty.")
+    s = re.sub(r"[\s\-\(\)\. ]", "", str(raw))
+    if not s:
+        raise ValueError("Phone number is empty.")
+    # Strip leading +91 / 91 / 0 to get the 10-digit subscriber part.
+    if s.startswith("+"):
+        if not s.startswith("+91"):
+            raise ValueError(
+                f"Only Indian (+91) numbers are supported; got '{raw}'."
+            )
+        s = s[3:]
+    elif s.startswith("91") and len(s) == 12:
+        s = s[2:]
+    elif s.startswith("0") and len(s) == 11:
+        s = s[1:]
+
+    if not _INDIAN_MOBILE_RE.match(s):
+        raise ValueError(
+            f"Not a valid Indian mobile number: '{raw}'. "
+            f"Expected 10 digits starting with 6, 7, 8, or 9."
+        )
+    return f"+91{s}"
+
+
+def is_valid_email(addr: str) -> bool:
+    return bool(addr) and bool(_EMAIL_RE.match(str(addr).strip()))
 
 
 def get_setting(db: Session, key: str, default: str = "") -> str:
@@ -39,7 +92,11 @@ def get_hotel_phone(db: Session) -> str:
 
 def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = None,
              customer_id: Optional[int] = None, event_type: str = "custom") -> Alert:
-    """Send SMS via configured provider. Logs result to alerts table."""
+    """Send SMS via configured provider. Logs result to alerts table.
+
+    Recipient must be an Indian mobile number — anything else is rejected
+    before we hit the provider, since this product targets India only.
+    """
     alert = Alert(
         checkin_id=checkin_id,
         customer_id=customer_id,
@@ -51,6 +108,19 @@ def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = 
     )
     db.add(alert)
     db.flush()
+
+    # Validate + canonicalize the recipient up-front. Doing this *before* we
+    # check the provider config means even a misconfigured deployment still
+    # records a useful error ("not a valid Indian mobile") instead of the
+    # confusing "SMS provider not configured" message.
+    try:
+        to_number = normalize_indian_phone(phone)
+    except ValueError as e:
+        alert.status = AlertStatus.failed
+        alert.error_message = str(e)
+        logger.warning("SMS rejected at validation: %s", e)
+        db.commit()
+        return alert
 
     provider = get_setting(db, "sms_provider", "twilio")
     # Read the auth token under either name — frontend Settings page writes
@@ -73,16 +143,7 @@ def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = 
             account_sid = get_setting(db, "twilio_account_sid", "")
             auth_token = api_key
             client = Client(account_sid, auth_token)
-            # Normalize: strip spaces/dashes, handle 91XXXXXXXXXX or 0XXXXXXXXXX
-            cleaned = phone.strip().replace(" ", "").replace("-", "")
-            if cleaned.startswith("+"):
-                to_number = cleaned
-            elif cleaned.startswith("91") and len(cleaned) == 12:
-                to_number = f"+{cleaned}"
-            elif cleaned.startswith("0"):
-                to_number = f"+91{cleaned[1:]}"
-            else:
-                to_number = f"+91{cleaned}"
+            # `to_number` is already +91XXXXXXXXXX from normalize_indian_phone() above.
 
             # India SMS delivery via Twilio normally requires a DLT-registered
             # sender, which Twilio exposes through a Messaging Service rather
@@ -167,6 +228,15 @@ def send_email(db: Session, to_email: str, subject: str, html_body: str,
     )
     db.add(alert)
     db.flush()
+
+    # Skip malformed addresses before opening an SMTP connection — saves a
+    # round-trip and gives the operator a clear error in the Alerts log.
+    if not is_valid_email(to_email):
+        alert.status = AlertStatus.failed
+        alert.error_message = f"Not a valid email address: '{to_email}'"
+        logger.warning("Email rejected at validation: %s", to_email)
+        db.commit()
+        return alert
 
     smtp_host = get_setting(db, "smtp_host", "smtp.gmail.com")
     smtp_port = int(get_setting(db, "smtp_port", "587"))

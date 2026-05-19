@@ -1183,6 +1183,20 @@ async def send_custom_alert(ctx: ToolContext, customer_id: int, message: str,
     recipient = c.phone if alert_type == "sms" else (c.email or "")
     if not recipient:
         raise ToolError(f"Customer has no {alert_type} address on file.")
+
+    # Fail fast on bad recipients so the agent reply is honest about what
+    # will/won't be sent (the same checks run again inside send_sms /
+    # send_email when the scheduler picks the row up).
+    from ..alert_service import normalize_indian_phone, is_valid_email
+    if alert_type == "sms":
+        try:
+            recipient = normalize_indian_phone(recipient)
+        except ValueError as e:
+            raise ToolError(str(e))
+    else:
+        if not is_valid_email(recipient):
+            raise ToolError(f"Customer's email '{recipient}' is not a valid address.")
+
     a = Alert(
         customer_id=customer_id,
         alert_type=AlertType(alert_type),
