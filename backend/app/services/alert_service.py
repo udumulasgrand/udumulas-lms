@@ -83,10 +83,62 @@ def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = 
                 to_number = f"+91{cleaned[1:]}"
             else:
                 to_number = f"+91{cleaned}"
-            msg = client.messages.create(body=message, from_=sms_from, to=to_number)
-            alert.status = AlertStatus.sent
-            alert.sent_at = datetime.utcnow()
-            logger.info(f"SMS sent to {phone} via Twilio. SID: {msg.sid}")
+
+            # India SMS delivery via Twilio normally requires a DLT-registered
+            # sender, which Twilio exposes through a Messaging Service rather
+            # than a raw From number. If the configured value looks like a
+            # Messaging Service SID (starts with "MG"), pass it as
+            # messaging_service_sid; otherwise treat it as a phone number.
+            sender = (sms_from or "").strip()
+            create_kwargs = {"body": message, "to": to_number}
+            if sender.upper().startswith("MG"):
+                create_kwargs["messaging_service_sid"] = sender
+            elif sender:
+                create_kwargs["from_"] = sender
+            else:
+                alert.status = AlertStatus.failed
+                alert.error_message = (
+                    "Twilio sender not configured: set 'Twilio From Number' "
+                    "in Settings (a +E.164 number or an MG... Messaging Service SID)."
+                )
+                db.commit()
+                return alert
+
+            msg = client.messages.create(**create_kwargs)
+
+            # Twilio's initial response is usually 'queued' / 'accepted'. A
+            # status of 'failed' or 'undelivered' here means Twilio rejected
+            # the request outright (common cause in India: sender not DLT-
+            # registered, geo-permission off, account suspended). Surface the
+            # real failure instead of marking the alert as 'sent'.
+            initial_status = (getattr(msg, "status", "") or "").lower()
+            err_code = getattr(msg, "error_code", None)
+            err_msg = getattr(msg, "error_message", None)
+
+            if initial_status in ("failed", "undelivered") or err_code:
+                alert.status = AlertStatus.failed
+                alert.error_message = (
+                    f"Twilio {initial_status or 'error'}"
+                    f"{f' [code {err_code}]' if err_code else ''}: "
+                    f"{err_msg or 'No detail from provider'} "
+                    f"(SID {msg.sid}, to {to_number})"
+                )
+                logger.error(
+                    "SMS rejected by Twilio for %s. status=%s code=%s msg=%s",
+                    phone, initial_status, err_code, err_msg,
+                )
+            else:
+                alert.status = AlertStatus.sent
+                alert.sent_at = datetime.utcnow()
+                # Persist the Twilio SID + initial status so the Alerts page
+                # is diagnostic — operators can paste the SID into Twilio
+                # Console to see carrier-side delivery status.
+                alert.error_message = (
+                    f"Twilio SID {msg.sid} ({initial_status or 'queued'}); "
+                    f"sent to {to_number} via "
+                    f"{'messaging_service ' + sender if sender.upper().startswith('MG') else 'from ' + sender}"
+                )
+                logger.info(f"SMS queued to {phone} via Twilio. SID: {msg.sid}")
         else:
             logger.warning(f"Unknown SMS provider: {provider}")
             alert.status = AlertStatus.skipped

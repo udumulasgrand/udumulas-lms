@@ -308,8 +308,11 @@ function AlertStatusBadge({ status, error }) {
       </span>
       {error && (
         <div className="group relative">
-          <Info size={12} className="text-red-400 cursor-help" />
-          <div className="absolute bottom-full left-0 mb-1 w-48 bg-gray-800 text-white text-xs rounded-lg p-2 hidden group-hover:block z-10 shadow-lg">
+          <Info
+            size={12}
+            className={`cursor-help ${status === "sent" ? "text-gray-400" : "text-red-400"}`}
+          />
+          <div className="absolute bottom-full left-0 mb-1 w-64 bg-gray-800 text-white text-xs rounded-lg p-2 hidden group-hover:block z-10 shadow-lg break-words">
             {error}
           </div>
         </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Calendar, Search, Filter, RefreshCw, ExternalLink, X, Building2, LogIn, Edit2 } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { bookingsAPI } from '../services/api'
@@ -24,15 +24,25 @@ const SOURCE_COLORS = {
 
 export default function Bookings() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  // Allow ?date=YYYY-MM-DD to deep-link a single check-in day from the dashboard.
+  const dateParam = searchParams.get('date') || ''
   const [bookings, setBookings] = useState([])
   const [loading, setLoading]   = useState(true)
-  const [filters, setFilters]   = useState({ status: '', source: '', search: '' })
+  const [filters, setFilters]   = useState({ status: '', source: '', search: '', date: dateParam })
   const [page, setPage]         = useState(1)
   const [total, setTotal]       = useState(0)
   const [selected, setSelected] = useState(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editBooking, setEditBooking] = useState(null)
   const limit = 25
+
+  // Keep the date filter in sync if the URL changes (e.g., user re-clicks a
+  // different date card on the Dashboard while this tab is open).
+  useEffect(() => {
+    setFilters(f => (f.date === dateParam ? f : { ...f, date: dateParam }))
+    setPage(1)
+  }, [dateParam])
 
   const load = async () => {
     setLoading(true)
@@ -41,6 +51,10 @@ export default function Bookings() {
       if (filters.status) params.status = filters.status
       if (filters.source) params.source = filters.source
       if (filters.search) params.search = filters.search
+      if (filters.date) {
+        params.from_date = filters.date
+        params.to_date = filters.date
+      }
       const res = await bookingsAPI.list(params)
       setBookings(res.data.data || [])
       setTotal(res.data.total || 0)
@@ -50,6 +64,12 @@ export default function Bookings() {
   }
 
   useEffect(() => { load() }, [filters, page])
+
+  const clearDateFilter = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('date')
+    setSearchParams(next, { replace: true })
+  }
 
   const cancelBooking = async (id) => {
     const reason = window.prompt('Cancellation reason?')
@@ -71,7 +91,22 @@ export default function Bookings() {
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">Bookings & Reservations</h1>
-          <p className="text-xs sm:text-sm text-gray-500">{total} bookings · all sources combined</p>
+          <p className="text-xs sm:text-sm text-gray-500">
+            {total} bookings
+            {filters.date
+              ? ` · check-in on ${filters.date}`
+              : ' · all sources combined'}
+          </p>
+          {filters.date && (
+            <button
+              onClick={clearDateFilter}
+              className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold bg-amber-100 text-amber-800 px-3 py-1 rounded-full hover:bg-amber-200 transition-colors"
+            >
+              <Calendar size={12} />
+              Showing {filters.date}
+              <X size={12} />
+            </button>
+          )}
         </div>
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button onClick={() => setShowCreateModal(true)} className="flex-1 sm:flex-none px-4 py-2.5 bg-navy text-white rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-navy-dark transition-all shadow-lg shadow-navy/20 text-sm">

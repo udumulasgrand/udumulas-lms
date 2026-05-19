@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react'
-import { api, reportsAPI } from '../services/api'
+import React, { useState, useEffect, useMemo } from 'react'
+import { api, reportsAPI, bookingsAPI } from '../services/api'
 import { useSettings } from '../context/SettingsContext'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts'
-import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap, Ban, Wrench, Search } from 'lucide-react'
+import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap, Ban, Wrench, Search, Calendar } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import GuestSearchInput from '../components/GuestSearchInput'
@@ -16,6 +16,7 @@ export default function Dashboard() {
   const [shiftNotes, setShiftNotes] = useState(() => localStorage.getItem('shiftNotes') || '')
   const [searchTerm, setSearchTerm] = useState('')
   const [dueCheckouts, setDueCheckouts] = useState([])
+  const [advanceBookings, setAdvanceBookings] = useState([])
   const { settings } = useSettings()
   const navigate = useNavigate()
 
@@ -32,10 +33,18 @@ export default function Dashboard() {
       // Fetch today's checkouts
       const checkinsRes = await api.get('/checkins?status=active&page_size=100')
       const todayStr = new Date().toISOString().split('T')[0]
-      const due = (checkinsRes.data || []).filter(c => 
+      const due = (checkinsRes.data || []).filter(c =>
         c.expected_checkout && c.expected_checkout.startsWith(todayStr)
       )
       setDueCheckouts(due)
+
+      // Upcoming/advance bookings for the next 7 days, grouped by date below.
+      try {
+        const advRes = await bookingsAPI.upcomingArrivals(7)
+        setAdvanceBookings(advRes.data || [])
+      } catch {
+        setAdvanceBookings([])
+      }
     } catch {
       toast.error('Failed to load dashboard')
     } finally {
@@ -57,6 +66,23 @@ export default function Dashboard() {
     }
   }, [])
 
+  // Group upcoming bookings by check-in date so the dashboard can show how
+  // many advance reservations are landing on each upcoming day. Hook must run
+  // on every render (before any early return) to satisfy the Rules of Hooks.
+  const advanceByDate = useMemo(() => {
+    const map = new Map()
+    for (const b of advanceBookings) {
+      if (!b?.checkin_date) continue
+      const key = b.checkin_date
+      const cur = map.get(key) || { date: key, bookings: 0, rooms: 0, guests: 0 }
+      cur.bookings += 1
+      cur.rooms += b.rooms_count || 1
+      cur.guests += (b.adults || 0) + (b.children || 0)
+      map.set(key, cur)
+    }
+    return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date))
+  }, [advanceBookings])
+
   if (loading) return (
     <div className="flex items-center justify-center h-64">
       <div className="w-12 h-12 border-4 border-navy border-t-gold rounded-full animate-spin" />
@@ -64,6 +90,9 @@ export default function Dashboard() {
   )
 
   const kpis = data?.kpis || {}
+
+  const totalAdvanceBookings = advanceBookings.length
+  const totalAdvanceRooms = advanceBookings.reduce((s, b) => s + (b.rooms_count || 1), 0)
 
   // R4: cards ordered by ATTENTION PRIORITY, not just by category.
   // "Things you need to act on" first (Overdue, Due Checkout, Available
@@ -98,33 +127,33 @@ export default function Dashboard() {
   return (
     <div className="space-y-8 max-w-6xl mx-auto p-6 bg-slate-50 min-h-screen">
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-navy p-8 rounded-2xl shadow-lg">
         <div>
-          <h1 className="text-4xl font-bold text-slate-900 font-display tracking-tight">{settings.hotel_name}</h1>
-          <p className="text-slate-500 text-sm mt-1 font-medium uppercase tracking-wider">Lodge Management System</p>
+          <h1 className="text-4xl font-bold text-gold font-display tracking-tight">{settings.hotel_name}</h1>
+          <p className="text-white/60 text-sm mt-1 font-medium uppercase tracking-wider">Lodge Management System</p>
         </div>
         <div className="text-right">
-          <p className="text-lg font-semibold text-slate-700">
+          <p className="text-lg font-semibold text-white">
             {new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
           </p>
-          <p className="text-sm text-slate-500 mt-1">Operational Dashboard</p>
+          <p className="text-sm text-gold/70 mt-1">Operational Dashboard</p>
         </div>
       </div>
 
       {/* Quick Search with Autocomplete */}
       <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-        <div className="relative max-w-2xl mx-auto flex gap-3">
+        <div className="max-w-2xl mx-auto flex gap-3 items-center">
           <GuestSearchInput
             value={searchTerm}
             onChange={setSearchTerm}
             onSelect={(customer) => navigate(`/customers?search=${customer.phone}`)}
             placeholder="Quick search guest by name or phone..."
             className="flex-1"
-            inputClassName="py-4 text-base pl-12 pr-4"
+            inputClassName="!py-4 !text-base"
           />
           <button
             onClick={() => navigate(`/customers?search=${searchTerm}`)}
-            className="bg-slate-900 text-white px-6 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm whitespace-nowrap"
+            className="bg-slate-900 text-white px-6 py-4 rounded-xl text-sm font-medium hover:bg-slate-800 transition-colors shadow-sm whitespace-nowrap"
           >
             Search
           </button>
@@ -281,6 +310,72 @@ export default function Dashboard() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Advance Bookings — Date-wise */}
+      <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+        <div className="flex justify-between items-center mb-6">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-slate-900 text-white rounded-lg flex items-center justify-center">
+              <Calendar size={18} />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 text-xl font-display">Advance Bookings</h3>
+              <p className="text-xs text-slate-500 font-medium">Next 7 days · confirmed & pending reservations</p>
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="text-2xl font-bold text-slate-900 font-display leading-none">{totalAdvanceBookings}</p>
+            <p className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider mt-1">
+              {totalAdvanceRooms} room{totalAdvanceRooms === 1 ? '' : 's'}
+            </p>
+          </div>
+        </div>
+
+        {advanceByDate.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-10 text-center">
+            <p className="text-slate-400 text-sm font-medium">No advance bookings in the next 7 days.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+            {advanceByDate.map((d) => {
+              // Parse "YYYY-MM-DD" as a local date so we don't shift by a day
+              // when the browser is east/west of UTC.
+              const [yyyy, mm, dd] = d.date.split('-').map(Number)
+              const dt = new Date(yyyy, mm - 1, dd)
+              const todayStr = new Date().toISOString().split('T')[0]
+              const isToday = d.date === todayStr
+              return (
+                <button
+                  key={d.date}
+                  onClick={() => navigate(`/bookings?date=${d.date}`)}
+                  className={`text-left p-4 rounded-xl border transition-all hover:shadow-md ${
+                    isToday
+                      ? 'border-amber-400 bg-amber-50 hover:border-amber-500'
+                      : 'border-slate-200 bg-white hover:border-slate-900'
+                  }`}
+                >
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    {dt.toLocaleDateString('en-IN', { weekday: 'short' })}
+                  </p>
+                  <p className="text-lg font-bold text-slate-900 font-display leading-tight">
+                    {dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
+                  </p>
+                  <div className="mt-3 flex items-baseline gap-1">
+                    <span className="text-3xl font-bold text-slate-900 font-display leading-none">{d.bookings}</span>
+                    <span className="text-xs text-slate-500 font-medium">booking{d.bookings === 1 ? '' : 's'}</span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {d.rooms} room{d.rooms === 1 ? '' : 's'} · {d.guests} guest{d.guests === 1 ? '' : 's'}
+                  </p>
+                  {isToday && (
+                    <p className="text-[10px] font-bold text-amber-700 mt-2 uppercase tracking-wider">Today</p>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
