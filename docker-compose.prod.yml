@@ -25,8 +25,8 @@ services:
     expose:
       - "5432"
     ports:
-      # bind only to localhost so it isn't reachable from the internet
-      - "127.0.0.1:5432:5432"
+      # Expose securely; ensure your AWS EC2 Security Group restricts Port 5432 to your local IP
+      - "5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lms} -d ${POSTGRES_DB:-udumulas_lms}"]
       interval: 5s
