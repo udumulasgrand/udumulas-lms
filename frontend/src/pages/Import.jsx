@@ -5,19 +5,23 @@ import { toast } from "react-toastify";
 
 const STEPS = ["Upload File", "Map Columns", "Preview & Import"];
 
+// Customer fields recognized by /api/import/process. Keep in sync with
+// COLUMN_ALIASES in backend/app/routers/import_excel.py — adding a row
+// here without a matching alias means the column won't be picked up even
+// if the user maps it.
 const REQUIRED_FIELDS = [
-  { key: "first_name", label: "First Name", required: true },
-  { key: "last_name", label: "Last Name", required: true },
-  { key: "phone", label: "Phone", required: true },
-  { key: "room_number", label: "Room Number", required: true },
-  { key: "check_in_date", label: "Check-in Date", required: true },
-  { key: "id_type", label: "ID Type", required: false },
-  { key: "id_number", label: "ID Number", required: false },
-  { key: "city", label: "City", required: false },
-  { key: "expected_checkout", label: "Expected Checkout", required: false },
-  { key: "adults", label: "Adults", required: false },
-  { key: "children", label: "Children", required: false },
-  { key: "special_requests", label: "Special Requests", required: false },
+  { key: "first_name",    label: "First Name",     required: true },
+  { key: "last_name",     label: "Last Name",      required: true },
+  { key: "phone",         label: "Phone (10-digit Indian mobile)", required: true },
+  { key: "email",         label: "Email",          required: false },
+  { key: "address",       label: "Address",        required: false },
+  { key: "city",          label: "City",           required: false },
+  { key: "state",         label: "State",          required: false },
+  { key: "id_type",       label: "ID Type",        required: false },
+  { key: "id_number",     label: "ID Number",      required: false },
+  { key: "date_of_birth", label: "Date of Birth",  required: false },
+  { key: "gender",        label: "Gender",         required: false },
+  { key: "nationality",   label: "Nationality",    required: false },
 ];
 
 export default function Import() {
@@ -131,8 +135,8 @@ export default function Import() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="font-playfair text-2xl font-bold text-navy">Import Data</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Bulk import check-ins from Excel or CSV</p>
+          <h1 className="font-playfair text-2xl font-bold text-navy">Import Customers</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Bulk import guest records from Excel or CSV. Duplicates are detected by phone number.</p>
         </div>
         <button
           onClick={downloadTemplate}
@@ -321,8 +325,8 @@ export default function Import() {
               <div className="divide-y divide-gray-50 max-h-64 overflow-y-auto">
                 {importResult.errors.map((err, i) => (
                   <div key={i} className="px-6 py-3 flex items-start gap-3">
-                    <span className="text-xs font-medium text-gray-400 mt-0.5">Row {err.row}</span>
-                    <span className="text-sm text-red-600">{err.message}</span>
+                    <span className="text-xs font-medium text-gray-400 mt-0.5 whitespace-nowrap">Row {err.row}</span>
+                    <span className="text-sm text-red-600">{err.reason || err.message || 'Unknown error'}</span>
                   </div>
                 ))}
               </div>
