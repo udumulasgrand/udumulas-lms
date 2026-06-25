@@ -11,7 +11,7 @@ from datetime import datetime, date
 from ..database import get_db
 from ..models import (Booking, BookingStatus, BookingSource, Customer,
                       Room, RoomType, RoomStatus, Checkin, CheckinStatus)
-from ..auth import get_current_user, require_admin
+from ..auth import get_current_user, require_admin, require_permission
 from ..services.audit_service import log_audit
 import logging
 
@@ -141,7 +141,7 @@ class StaffBookingCreate(BaseModel):
 @router.post("", status_code=201)
 def staff_create_booking(body: StaffBookingCreate, request: Request,
                          db: Session = Depends(get_db),
-                         current_user=Depends(get_current_user)):
+                         current_user=Depends(require_permission("bookings.write"))):
     """Staff creates a direct booking (phone reservation, walk-in for tomorrow, etc.).
 
     Supports multi-room reservations: `rooms_count` rooms of the same type are
@@ -226,7 +226,7 @@ def staff_create_booking(body: StaffBookingCreate, request: Request,
 @router.put("/{booking_id}/cancel")
 def cancel_booking(booking_id: int, body: dict, request: Request,
                    db: Session = Depends(get_db),
-                   current_user=Depends(get_current_user)):
+                   current_user=Depends(require_permission("bookings.write"))):
     b = db.query(Booking).filter(Booking.booking_id == booking_id).first()
     if not b:
         raise HTTPException(status_code=404, detail="Booking not found")
@@ -279,7 +279,7 @@ class BookingUpdate(BaseModel):
 @router.put("/{booking_id}")
 def update_booking(booking_id: int, body: BookingUpdate, request: Request,
                    db: Session = Depends(get_db),
-                   current_user=Depends(get_current_user)):
+                   current_user=Depends(require_permission("bookings.write"))):
     """Edit a pending/confirmed booking. Recomputes nights/total when dates,
     tariff or room count change."""
     b = db.query(Booking).filter(Booking.booking_id == booking_id).first()
@@ -387,7 +387,7 @@ def booking_checkin_prefill(booking_id: int, db: Session = Depends(get_db),
 @router.put("/{booking_id}/mark-checked-in")
 def mark_booking_checked_in(booking_id: int, body: dict, request: Request,
                             db: Session = Depends(get_db),
-                            current_user=Depends(get_current_user)):
+                            current_user=Depends(require_permission("checkins.write"))):
     """Mark a booking as checked-in and link it to the created check-in row(s).
     Called by the frontend right after it successfully creates the check-in(s)
     from a booking. `body` may contain {"checkin_id": <first checkin id>}."""

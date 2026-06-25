@@ -274,16 +274,39 @@ export default function Settings() {
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <div>
-                        <h4 className="text-sm font-semibold text-gray-800">SMS Alerts (Twilio)</h4>
+                        <h4 className="text-sm font-semibold text-gray-800">SMS Alerts</h4>
                         <p className="text-xs text-gray-400">Send SMS notifications to guests</p>
                       </div>
                       <ToggleSwitch value={bool("sms_enabled")} onChange={v => updateSetting("sms_enabled", String(v))} disabled={!isAdmin} />
                     </div>
                     {bool("sms_enabled") && (
                       <div className="pl-4 border-l-2 border-blue-100 grid grid-cols-2 gap-4">
-                        <SettingInput label="Twilio Account SID" value={s("twilio_account_sid")} onChange={v => updateSetting("twilio_account_sid", v)} disabled={!isAdmin} />
-                        <SecretInput label="Auth Token" settingKey="twilio_auth_token" value={s("twilio_auth_token")} onChange={v => updateSetting("twilio_auth_token", v)} showSecrets={showSecrets} setShowSecrets={setShowSecrets} disabled={!isAdmin} />
-                        <SettingInput label="Twilio From Number" value={s("sms_from_number")} onChange={v => updateSetting("sms_from_number", v)} disabled={!isAdmin} />
+                        <div className="col-span-2">
+                          <label className="block text-xs font-medium text-gray-600 mb-1">SMS Provider</label>
+                          <select
+                            value={s("sms_provider") || "twilio"}
+                            onChange={e => updateSetting("sms_provider", e.target.value)}
+                            disabled={!isAdmin}
+                            className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-navy/30 disabled:bg-gray-50"
+                          >
+                            <option value="twilio">Twilio</option>
+                            <option value="msg91">MSG91 (India / DLT)</option>
+                          </select>
+                        </div>
+
+                        {(s("sms_provider") || "twilio") === "twilio" ? (
+                          <>
+                            <SettingInput label="Twilio Account SID" value={s("twilio_account_sid")} onChange={v => updateSetting("twilio_account_sid", v)} disabled={!isAdmin} />
+                            <SecretInput label="Auth Token" settingKey="twilio_auth_token" value={s("twilio_auth_token")} onChange={v => updateSetting("twilio_auth_token", v)} showSecrets={showSecrets} setShowSecrets={setShowSecrets} disabled={!isAdmin} />
+                            <SettingInput label="Twilio From Number" value={s("sms_from_number")} onChange={v => updateSetting("sms_from_number", v)} disabled={!isAdmin} />
+                          </>
+                        ) : (
+                          <>
+                            <SecretInput label="MSG91 Auth Key" settingKey="msg91_auth_key" value={s("msg91_auth_key")} onChange={v => updateSetting("msg91_auth_key", v)} showSecrets={showSecrets} setShowSecrets={setShowSecrets} disabled={!isAdmin} />
+                            <SettingInput label="MSG91 Sender ID (6 chars)" value={s("msg91_sender_id")} onChange={v => updateSetting("msg91_sender_id", v)} disabled={!isAdmin} />
+                            <SettingInput label="MSG91 Flow / Template ID" value={s("msg91_flow_id")} onChange={v => updateSetting("msg91_flow_id", v)} disabled={!isAdmin} />
+                          </>
+                        )}
                         {/* Test SMS is sent to this number. Required for the
                             "Test SMS" button — without it the test fails with
                             "No admin_phone configured". */}

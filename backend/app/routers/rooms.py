@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional
 from ..database import get_db
 from ..models import Room, RoomStatus, Checkin, CheckinStatus, Customer
-from ..auth import get_current_user, require_admin
+from ..auth import get_current_user, require_admin, require_permission
 from pydantic import BaseModel
 from datetime import date, datetime
 
@@ -125,7 +125,7 @@ class RoomStatusUpdate(BaseModel):
 
 @router.put("/{room_id}/status")
 def update_room_status(room_id: int, body: RoomStatusUpdate,
-                       db: Session = Depends(get_db), current_user=Depends(require_admin)):
+                       db: Session = Depends(get_db), current_user=Depends(require_permission("rooms.write"))):
     room = db.query(Room).filter(Room.room_id == room_id).first()
     if not room:
         raise HTTPException(status_code=404, detail="Room not found")
@@ -146,7 +146,7 @@ class RoomCreate(BaseModel):
     description: Optional[str] = None
 
 @router.post("")
-def create_room(body: RoomCreate, db: Session = Depends(get_db), current_user=Depends(require_admin)):
+def create_room(body: RoomCreate, db: Session = Depends(get_db), current_user=Depends(require_permission("rooms.write"))):
     existing = db.query(Room).filter(Room.room_number == body.room_number).first()
     if existing:
         raise HTTPException(status_code=400, detail="Room number already exists")
@@ -165,7 +165,7 @@ class RoomTariffUpdate(BaseModel):
 
 @router.put("/{room_id}/tariff")
 def update_room_tariff(room_id: int, body: RoomTariffUpdate,
-                       db: Session = Depends(get_db), current_user=Depends(require_admin)):
+                       db: Session = Depends(get_db), current_user=Depends(require_permission("rooms.write"))):
     room = db.query(Room).filter(Room.room_id == room_id).first()
     if not room:
         raise HTTPException(status_code=404, detail="Room not found")

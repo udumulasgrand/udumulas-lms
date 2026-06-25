@@ -11,20 +11,20 @@ import {
 
 const navItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/rooms', icon: BedDouble, label: 'Rooms' },
-  { to: '/customers', icon: Users, label: 'Customers' },
-  { to: '/checkins', icon: LogIn, label: 'Check-ins' },
-  { to: '/bookings', icon: Calendar, label: 'Bookings' },
+  { to: '/rooms', icon: BedDouble, label: 'Rooms', perm: 'rooms.read' },
+  { to: '/customers', icon: Users, label: 'Customers', perm: 'customers.read' },
+  { to: '/checkins', icon: LogIn, label: 'Check-ins', perm: 'checkins.read' },
+  { to: '/bookings', icon: Calendar, label: 'Bookings', perm: 'bookings.read' },
   { to: '/agencies', icon: Building2, label: 'Partners', adminOnly: true },
-  { to: '/alerts', icon: Bell, label: 'Alerts' },
-  { to: '/reports', icon: BarChart2, label: 'Reports' },
-  { to: '/import', icon: Upload, label: 'Import' },
+  { to: '/alerts', icon: Bell, label: 'Alerts', perm: 'alerts.read' },
+  { to: '/reports', icon: BarChart2, label: 'Reports', perm: 'reports.view' },
+  { to: '/import', icon: Upload, label: 'Import', adminOnly: true },
   { to: '/users', icon: Shield, label: 'Staff', adminOnly: true },
   { to: '/settings', icon: Settings, label: 'Settings', adminOnly: true },
 ]
 
 export default function Layout() {
-  const { user, logout, isAdmin } = useAuth()
+  const { user, logout, isAdmin, can } = useAuth()
   const { settings } = useSettings()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 1024)
@@ -95,8 +95,9 @@ export default function Layout() {
 
         {/* Nav */}
         <nav className="flex-1 py-4 overflow-y-auto">
-          {navItems.map(({ to, icon: Icon, label, adminOnly }) => {
+          {navItems.map(({ to, icon: Icon, label, adminOnly, perm }) => {
             if (adminOnly && !isAdmin) return null
+            if (perm && !can(perm)) return null
             return (
               <NavLink
                 key={to} to={to}
@@ -162,8 +163,8 @@ export default function Layout() {
         </main>
       </div>
 
-      {/* Floating AI agent — only when admin has it enabled */}
-      {String(settings.agent_enabled ?? 'true').toLowerCase() !== 'false' && <AgentBadge />}
+      {/* Floating AI agent — admin-only operational console */}
+      {isAdmin && String(settings.agent_enabled ?? 'true').toLowerCase() !== 'false' && <AgentBadge />}
     </div>
   )
 }

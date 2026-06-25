@@ -87,12 +87,17 @@ axiosInst.interceptors.response.use(
 
 export const authAPI = {
   login:          d  => axiosInst.post("/auth/login", d),
+  verifyOtp:      d  => axiosInst.post("/auth/verify-otp", d),
   logout:         () => axiosInst.post("/auth/logout"),
   getMe:          () => axiosInst.get("/auth/me"),
   changePassword: d  => axiosInst.put("/auth/change-password", d),
   listUsers:      () => axiosInst.get("/auth/users"),
   createUser:     d  => axiosInst.post("/auth/users", d),
   toggleUser:     id => axiosInst.put(`/auth/users/${id}/toggle`),
+  updatePermissions: (id, permissions) => axiosInst.put(`/auth/users/${id}/permissions`, { permissions }),
+  setOtpMode:     (id, d) => axiosInst.put(`/auth/users/${id}/otp-mode`, d),
+  resetPassword:  (id, new_password) => axiosInst.put(`/auth/users/${id}/reset-password`, { new_password }),
+  permissionsCatalog: () => axiosInst.get("/auth/permissions-catalog"),
 };
 
 export const customersAPI = {

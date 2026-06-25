@@ -112,6 +112,23 @@ class User(Base):
     locked_until = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=func.now())
 
+    # ── Per-staff RBAC ────────────────────────────────────────────────
+    # JSON-encoded list of permission strings (e.g. ["checkins.read",
+    # "checkins.write"]). NULL/empty => fall back to the role's default
+    # permission set (see auth.py DEFAULT_ROLE_PERMISSIONS). Admins always
+    # have every permission regardless of this column.
+    permissions = Column(Text, nullable=True)
+
+    # ── Two-factor login ──────────────────────────────────────────────
+    # otp_mode: "none" (password only), "sms" (6-digit code texted to the
+    # admin phone), or "pin" (a static 4-8 digit PIN the staff types).
+    otp_mode = Column(String(10), default="none")
+    # bcrypt hash of the static PIN when otp_mode == "pin".
+    static_pin_hash = Column(String(255), nullable=True)
+    # Transient SMS OTP state when otp_mode == "sms".
+    otp_code = Column(String(10), nullable=True)
+    otp_expires_at = Column(DateTime, nullable=True)
+
     checkins_done = relationship("Checkin", foreign_keys="Checkin.checked_in_by", back_populates="checkin_staff")
     checkouts_done = relationship("Checkin", foreign_keys="Checkin.checked_out_by", back_populates="checkout_staff")
 

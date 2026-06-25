@@ -201,7 +201,7 @@ def _ensure_conversation(db: Session, user: User,
 # ─── /chat (SSE streaming) ────────────────────────────────────────────
 @router.post("/chat")
 async def chat(req: ChatRequest, request: Request,
-               current_user: User = Depends(get_current_user)):
+               current_user: User = Depends(require_admin)):
     """Stream a chat reply as Server-Sent Events.
     Each event is a JSON line: `data: {...}\\n\\n`."""
     # Use a fresh session for the streaming generator (so it lives
@@ -308,7 +308,7 @@ async def chat(req: ChatRequest, request: Request,
 # ─── /confirm — approve a pending tool ─────────────────────────────────
 @router.post("/confirm")
 async def confirm(req: ConfirmRequest, request: Request,
-                  current_user: User = Depends(get_current_user)):
+                  current_user: User = Depends(require_admin)):
     """Confirm a pending tool call. Streams continuation just like /chat."""
     db = SessionLocal()
     try:

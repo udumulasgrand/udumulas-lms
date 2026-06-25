@@ -7,7 +7,7 @@ import os, shutil, re, json, uuid, math
 from ..database import get_db
 from ..models import (Checkin, CheckinStatus, Customer, Room, RoomStatus,
                       Invoice, Setting, IDType)
-from ..auth import get_current_user
+from ..auth import get_current_user, require_permission
 from ..services.alert_service import trigger_checkin_alerts, trigger_checkout_alerts, get_setting
 
 router = APIRouter(prefix="/api/checkins", tags=["checkins"])
@@ -250,7 +250,7 @@ async def create_checkin(
     advance_paid: Optional[float] = Form(None),
     id_proof: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_permission("checkins.write")),
 ):
     # Validate phone
     if not re.match(r"^\d{10}$", phone):
@@ -501,7 +501,7 @@ class CheckoutRequest(PM):
 
 @router.put("/{checkin_id}/checkout")
 def process_checkout(checkin_id: int, body: CheckoutRequest,
-                     db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+                     db: Session = Depends(get_db), current_user=Depends(require_permission("checkins.checkout"))):
     checkin = db.query(Checkin).filter(
         Checkin.checkin_id == checkin_id,
         Checkin.status == CheckinStatus.active

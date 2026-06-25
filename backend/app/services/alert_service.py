@@ -127,6 +127,7 @@ def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = 
     # `twilio_auth_token` (the actual Twilio terminology), older deployments
     # may have it under `sms_api_key`. Whichever has a value wins.
     api_key = (get_setting(db, "twilio_auth_token", "")
+               or get_setting(db, "msg91_auth_key", "")
                or get_setting(db, "sms_api_key", ""))
     sms_from = get_setting(db, "sms_from_number", "")
 
@@ -200,6 +201,68 @@ def send_sms(db: Session, phone: str, message: str, checkin_id: Optional[int] = 
                     f"{'messaging_service ' + sender if sender.upper().startswith('MG') else 'from ' + sender}"
                 )
                 logger.info(f"SMS queued to {phone} via Twilio. SID: {msg.sid}")
+        elif provider == "msg91":
+            # MSG91 Flow API (India DLT-compliant). We use the simple
+            # /api/v5/flow endpoint with a registered template (flow) ID.
+            #   msg91_auth_key  → authkey header
+            #   msg91_sender_id → 6-char DLT sender ID (e.g. UDUMLA)
+            #   msg91_flow_id   → approved DLT template/flow ID
+            # The message body is passed as a template variable named "body";
+            # the operator's MSG91 flow template should be a single ##body##
+            # variable so any of our generated messages can be delivered.
+            import requests
+            auth_key = api_key
+            sender_id = get_setting(db, "msg91_sender_id", "") or sms_from
+            flow_id = get_setting(db, "msg91_flow_id", "")
+            # MSG91 wants the mobile as 91XXXXXXXXXX (no '+').
+            msg91_to = to_number.lstrip("+")
+
+            if not flow_id:
+                alert.status = AlertStatus.failed
+                alert.error_message = (
+                    "MSG91 not fully configured: set 'MSG91 Flow ID' "
+                    "(approved DLT template) in Settings."
+                )
+                db.commit()
+                return alert
+
+            payload = {
+                "flow_id": flow_id,
+                "sender": sender_id,
+                "recipients": [{"mobiles": msg91_to, "body": message}],
+            }
+            headers = {
+                "authkey": auth_key,
+                "Content-Type": "application/json",
+                "accept": "application/json",
+            }
+            resp = requests.post(
+                "https://control.msg91.com/api/v5/flow/",
+                json=payload, headers=headers, timeout=20,
+            )
+            ok = False
+            detail = ""
+            try:
+                body_json = resp.json()
+                detail = str(body_json)
+                # MSG91 success looks like {"type":"success","message":"<reqid>"}
+                ok = (resp.status_code == 200 and
+                      str(body_json.get("type", "")).lower() == "success")
+            except Exception:
+                detail = resp.text[:300]
+                ok = resp.status_code == 200
+
+            if ok:
+                alert.status = AlertStatus.sent
+                alert.sent_at = datetime.utcnow()
+                alert.error_message = f"MSG91 accepted: {detail[:200]}"
+                logger.info(f"SMS sent to {phone} via MSG91. Resp: {detail[:120]}")
+            else:
+                alert.status = AlertStatus.failed
+                alert.error_message = (
+                    f"MSG91 rejected (HTTP {resp.status_code}): {detail[:250]}"
+                )
+                logger.error("SMS rejected by MSG91 for %s: %s", phone, detail[:250])
         else:
             logger.warning(f"Unknown SMS provider: {provider}")
             alert.status = AlertStatus.skipped

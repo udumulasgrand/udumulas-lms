@@ -16,6 +16,7 @@ SENSITIVE_KEYS = {
     "sms_api_key",            # legacy generic SMS key
     "twilio_auth_token",      # current Twilio auth token (frontend writes this)
     "twilio_account_sid",     # account SID is also semi-sensitive
+    "msg91_auth_key",         # MSG91 auth key
     "smtp_password",
     "agent_anthropic_key",    # Claude API key
     "agent_openai_key",       # OpenAI API key

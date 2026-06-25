@@ -4,7 +4,7 @@ from sqlalchemy import or_, func
 from typing import Optional, List
 from ..database import get_db
 from ..models import Customer, Checkin, CheckinStatus
-from ..auth import get_current_user, require_admin
+from ..auth import get_current_user, require_admin, require_permission
 from pydantic import BaseModel, validator
 from datetime import date
 import re, os, uuid
@@ -219,7 +219,7 @@ def get_customer(customer_id: int, db: Session = Depends(get_db),
 
 @router.post("")
 def create_customer(body: CustomerCreate, db: Session = Depends(get_db),
-                    current_user=Depends(get_current_user)):
+                    current_user=Depends(require_permission("customers.write"))):
     existing = db.query(Customer).filter(Customer.phone == body.phone).first()
     if existing:
         raise HTTPException(status_code=400, detail="Phone number already registered")
@@ -233,7 +233,7 @@ def create_customer(body: CustomerCreate, db: Session = Depends(get_db),
 
 @router.put("/{customer_id}")
 def update_customer(customer_id: int, body: CustomerUpdate,
-                    db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+                    db: Session = Depends(get_db), current_user=Depends(require_permission("customers.write"))):
     customer = db.query(Customer).filter(Customer.customer_id == customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -262,7 +262,7 @@ async def upload_id_proof(
     file: Optional[UploadFile] = File(None),
     id_proof: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_permission("customers.write")),
 ):
     """R6: replace the ID-proof image on file for an existing customer.
     Accepts the file under either field name `file` or `id_proof`."""
@@ -295,7 +295,7 @@ async def upload_id_proof(
 
 
 @router.patch("/{customer_id}/vip")
-def toggle_vip(customer_id: int, body: dict, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def toggle_vip(customer_id: int, body: dict, db: Session = Depends(get_db), current_user=Depends(require_permission("customers.write"))):
     customer = db.query(Customer).filter(Customer.customer_id == customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -305,7 +305,7 @@ def toggle_vip(customer_id: int, body: dict, db: Session = Depends(get_db), curr
     return customer_to_dict(customer)
 
 @router.patch("/{customer_id}/blacklist")
-def toggle_blacklist(customer_id: int, body: dict, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def toggle_blacklist(customer_id: int, body: dict, db: Session = Depends(get_db), current_user=Depends(require_permission("customers.write"))):
     customer = db.query(Customer).filter(Customer.customer_id == customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")

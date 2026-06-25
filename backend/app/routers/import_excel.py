@@ -5,7 +5,7 @@ from datetime import date, datetime
 import io, re
 from ..database import get_db
 from ..models import Customer
-from ..auth import get_current_user
+from ..auth import get_current_user, require_permission
 from ..services.alert_service import normalize_indian_phone
 
 router = APIRouter(prefix="/api/import", tags=["import"])
@@ -104,7 +104,7 @@ def download_template(db: Session = Depends(get_db), current_user=Depends(get_cu
 @router.post("/preview")
 async def preview_excel(file: UploadFile = File(...),
                         db: Session = Depends(get_db),
-                        current_user=Depends(get_current_user)):
+                        current_user=Depends(require_permission("customers.write"))):
     """Preview first 5 rows and suggest column mapping."""
     ext = file.filename.split(".")[-1].lower()
     content = await file.read()
@@ -181,7 +181,7 @@ async def process_import(
     file: UploadFile = File(...),
     mapping: str = Form(""),  # JSON string of {field: column_index}
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user=Depends(require_permission("customers.write"))
 ):
     """Process and import customers from Excel/CSV.
 

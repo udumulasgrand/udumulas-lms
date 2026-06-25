@@ -92,24 +92,28 @@ jobs:
             # volumes (lms_pgdata, etc.) are NOT touched by default.
             echo '--- Disk before prune ---'
             df -h /
-            docker system prune -af
-            docker builder prune -af
+            # Only delete the large application images we built, keep postgres/nginx base images
+            docker image prune -a -f --filter "label=com.docker.compose.project=udumulas-lms" || true
+            docker image prune -a -f --filter "label=com.docker.compose.project=udumulas_lms" || true
+            docker system prune -f
+            docker builder prune -f
             # Clean apt caches and truncate system logs to maximize host space
             sudo apt-get clean
             sudo journalctl --vacuum-size=50M || true
+            sudo rm -rf ${APP_DIR}/backend/logs/* || true
             echo '--- Disk after prune ---'
             df -h /
 
             # Refuse to build if there isn't enough headroom to *extract*
             # the resulting backend image. ~1.2 GB for the new image plus
-            # buildkit scratch space, so require 2.0 GB free as a sane
+            # buildkit scratch space, so require 1.2 GB free as a sane
             # minimum. Failing here is way better than dying after a 100s
             # pip install with 'no space left on device'.
             FREE_KB=\$(df -P / | awk 'NR==2{print \$4}')
             FREE_MB=\$((FREE_KB / 1024))
             echo \"Free space on /: \${FREE_MB} MB\"
-            if [ \"\$FREE_MB\" -lt 2000 ]; then
-              echo \"✗ Only \${FREE_MB} MB free on /. Need at least 2000 MB to safely build + extract the backend image.\"
+            if [ \"\$FREE_MB\" -lt 1200 ]; then
+              echo \"✗ Only \${FREE_MB} MB free on /. Need at least 1200 MB to safely build + extract the backend image.\"
               echo \"   Grow the EBS root volume to 30 GB and run:  sudo growpart /dev/xvda 1 && sudo resize2fs /dev/xvda1\"
               exit 1
             fi

@@ -23,6 +23,13 @@ logger = logging.getLogger(__name__)
 # (column_name, SQL type clause). Types are written in a dialect-portable
 # way; SQLite and PostgreSQL both accept these.
 _ADDITIVE_COLUMNS = {
+    "users": [
+        ("permissions",     "TEXT"),
+        ("otp_mode",        "VARCHAR(10) DEFAULT 'none'"),
+        ("static_pin_hash", "VARCHAR(255)"),
+        ("otp_code",        "VARCHAR(10)"),
+        ("otp_expires_at",  "TIMESTAMP"),
+    ],
     "bookings": [
         ("rooms_count",          "INTEGER DEFAULT 1"),
         ("advance_amount",       "NUMERIC(10,2) DEFAULT 0"),

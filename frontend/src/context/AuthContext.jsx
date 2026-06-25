@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { authAPI } from '../services/api'
 import { toast } from 'react-toastify'
+import { hasPermission as hasPerm } from '../utils/permissions'
 
 const AuthContext = createContext(null)
 
@@ -13,22 +14,45 @@ export function AuthProvider({ children }) {
     const savedUser = localStorage.getItem('lms_user')
     if (token && savedUser) {
       setUser(JSON.parse(savedUser))
-      // Verify token is still valid
-      authAPI.getMe().catch(() => {
-        localStorage.removeItem('lms_token')
-        localStorage.removeItem('lms_user')
-        setUser(null)
-      })
+      // Verify token + refresh permissions from the server (they may have
+      // been changed by an admin since the last login).
+      authAPI.getMe()
+        .then(res => {
+          const fresh = res.data
+          setUser(fresh)
+          localStorage.setItem('lms_user', JSON.stringify(fresh))
+        })
+        .catch(() => {
+          localStorage.removeItem('lms_token')
+          localStorage.removeItem('lms_user')
+          setUser(null)
+        })
     }
     setLoading(false)
   }, [])
 
+  // Step 1: password. Returns { requires_2fa, otp_mode } when a second
+  // factor is needed; otherwise completes the login and returns the user.
   const login = async (username, password) => {
     const res = await authAPI.login({ username, password })
-    localStorage.setItem('lms_token', res.data.token)
-    localStorage.setItem('lms_user', JSON.stringify(res.data.user))
-    setUser(res.data.user)
-    return res.data
+    if (res.data?.requires_2fa) {
+      return { requires2fa: true, otpMode: res.data.otp_mode, username, smsStatus: res.data.sms_status }
+    }
+    persistSession(res.data)
+    return { requires2fa: false, user: res.data.user }
+  }
+
+  // Step 2: verify the SMS OTP or static PIN.
+  const verifyOtp = async (username, code) => {
+    const res = await authAPI.verifyOtp({ username, code })
+    persistSession(res.data)
+    return res.data.user
+  }
+
+  const persistSession = (data) => {
+    localStorage.setItem('lms_token', data.token)
+    localStorage.setItem('lms_user', JSON.stringify(data.user))
+    setUser(data.user)
   }
 
   const logout = () => {
@@ -40,9 +64,10 @@ export function AuthProvider({ children }) {
   }
 
   const isAdmin = user?.role === 'admin'
+  const can = (permission) => hasPerm(user, permission)
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading, isAdmin }}>
+    <AuthContext.Provider value={{ user, login, verifyOtp, logout, loading, isAdmin, can }}>
       {children}
     </AuthContext.Provider>
   )
