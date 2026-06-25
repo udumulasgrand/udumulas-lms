@@ -40,6 +40,7 @@ services:
         max-file: "3"
 
   backend:
+    image: udumulas-lms-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -66,6 +67,8 @@ services:
       # Misc
       TZ: ${TZ:-Asia/Kolkata}
       PYTHONUNBUFFERED: "1"
+      # Uvicorn workers — set to 1 on a 1 GB instance (t3.micro) to avoid OOM.
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
     volumes:
       - lms_uploads:/app/uploads
       - lms_logs:/app/logs
@@ -85,6 +88,7 @@ services:
         max-file: "3"
 
   frontend:
+    image: udumulas-lms-frontend:latest
     build:
       context: ./frontend
       dockerfile: Dockerfile

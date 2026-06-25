@@ -111,11 +111,22 @@ In your GitHub repo → Settings → Secrets and variables → Actions:
 
 GitHub Actions runs `.github/workflows/deploy.yml`, which:
 
-1. `rsync`s the repo to `/opt/udumulas-lms` on EC2
-2. `docker compose pull && build && up -d`
-3. `curl /health` to verify
+1. **Builds both Docker images on the GitHub runner** (a fast 4-vCPU / 16 GB
+   machine), with Docker layer caching across runs (`type=gha`).
+2. Ships the finished images to EC2 over SSH (`docker save | gzip | scp`).
+3. On EC2: `docker load` + `docker compose up -d` — **no compilation happens on
+   the EC2 box**, so even a t3.micro deploys quickly.
+4. Runs idempotent DB migrations, then `curl /api/health` to verify.
 
-That's it. Every push to `main` redeploys.
+Every push to `main` redeploys.
+
+> **Why this is fast:** the previous setup compiled the frontend (Vite) and
+> installed all Python deps *on the EC2 instance*. On a 1 GB RAM box the Vite
+> build alone took ~6 minutes (memory thrashing into swap). Building on the
+> runner instead drops that to ~60-90s, and the GitHub Actions layer cache makes
+> repeat deploys near-instant when dependencies haven't changed. The **first**
+> run after this change is still a cold build (no cache yet); subsequent runs are
+> fast.
 
 ### Optional: HTTPS
 

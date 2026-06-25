@@ -40,4 +40,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
     CMD curl -fsS http://localhost:8000/api/health || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# Worker count is configurable via UVICORN_WORKERS (default 2). On a 1 GB
+# instance (t3.micro) set UVICORN_WORKERS=1 in .env.production to avoid the
+# OOM killer; on a 2 GB+ box 2 workers is a good default.
+ENV UVICORN_WORKERS=2
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS}"]
