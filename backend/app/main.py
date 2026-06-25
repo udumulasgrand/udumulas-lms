@@ -52,6 +52,28 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting Udumula's Grand LMS...")
+    # Wait for the database to accept connections before doing anything. On a
+    # cold `docker compose up` (especially on a small EC2 instance) Postgres may
+    # still be initializing when the backend boots; without this the process
+    # would crash and the deploy would fail. Retry for ~60s, then give up.
+    import time as _time
+    from sqlalchemy import text as _text
+    last_err = None
+    for attempt in range(1, 31):
+        try:
+            with engine.connect() as conn:
+                conn.execute(_text("SELECT 1"))
+            if attempt > 1:
+                logger.info("Database became ready after %d attempt(s).", attempt)
+            break
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            logger.warning("DB not ready (attempt %d/30): %s", attempt, str(e)[:120])
+            _time.sleep(2)
+    else:
+        logger.error("Database never became ready: %s", last_err)
+        raise RuntimeError("Database connection could not be established on startup")
+
     Base.metadata.create_all(bind=engine)
     # Add any columns introduced by a new release to pre-existing tables.
     # Safe (additive-only) and idempotent — see app/auto_migrate.py.

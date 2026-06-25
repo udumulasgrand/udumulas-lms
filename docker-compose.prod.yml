@@ -24,9 +24,13 @@ services:
       - ./migrate.sql:/migrate.sql:ro
     expose:
       - "5432"
+    # NOTE: Postgres is reached by the backend over the internal Docker network
+    # (db:5432) and does NOT need a host port. We bind to 127.0.0.1 only so it
+    # is reachable for local admin/psql from the instance itself but NEVER from
+    # the internet, even if the EC2 security group is misconfigured. To connect
+    # remotely, use an SSH tunnel:  ssh -L 5432:127.0.0.1:5432 user@host
     ports:
-      # Expose securely; ensure your AWS EC2 Security Group restricts Port 5432 to your local IP
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lms} -d ${POSTGRES_DB:-udumulas_lms}"]
       interval: 5s
@@ -56,8 +60,10 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in .env.production}
       JWT_ALGORITHM: HS256
       JWT_EXPIRE_HOURS: "8"
-      # CORS / first-boot admin
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,http://localhost:80}
+      # CORS / first-boot admin. Defaults to "*" (any origin) — safe because
+      # auth uses a header token, not cookies. Override in .env.production to
+      # restrict to your domain(s).
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
       DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin@1234}
       # Optional AI agent keys

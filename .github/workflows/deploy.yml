@@ -137,10 +137,27 @@ jobs:
             # Take old stack down so old images can be replaced
             docker compose -f docker-compose.prod.yml --env-file .env.production down --remove-orphans || true
 
-            # Remove dangling layers only (keep the layer cache for base
-            # images like postgres/nginx so they don't re-pull every time).
+            # Remove dangling layers and any old copies of OUR images (by tag)
+            # so a redeploy doesn't accumulate untagged image bloat. Base
+            # images (postgres/nginx) are kept so they don't re-pull.
             docker image prune -f || true
-            sudo journalctl --vacuum-size=50M || true
+            docker rmi udumulas-lms-backend:latest udumulas-lms-frontend:latest 2>/dev/null || true
+            docker builder prune -f 2>/dev/null || true
+            sudo journalctl --vacuum-size=50M 2>/dev/null || true
+            sudo apt-get clean 2>/dev/null || true
+
+            # Guard: image load needs free space to decompress + import. If the
+            # root volume is nearly full the load will fail halfway and leave a
+            # broken state — fail early with a clear message instead.
+            FREE_MB=\$(df -Pm / | awk 'NR==2{print \$4}')
+            echo \"Free space on /: \${FREE_MB} MB\"
+            if [ \"\${FREE_MB:-0}\" -lt 1500 ]; then
+              echo \"✗ Only \${FREE_MB} MB free on /. Need ~1.5 GB to load the images.\"
+              echo \"   Grow the EBS root volume (recommend 20-30 GB):\"
+              echo \"     sudo growpart /dev/xvda 1 && sudo resize2fs /dev/xvda1\"
+              echo \"   or run:  docker system prune -af\"
+              exit 1
+            fi
 
             echo '--- Loading freshly-built images ---'
             gunzip -f backend.tar.gz
