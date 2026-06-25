@@ -64,6 +64,28 @@ jobs:
           gzip -1 -f /tmp/frontend.tar
           ls -lh /tmp/*.tar.gz
 
+      # ─── Debug configuration ───────────────────────────────────────────
+      - name: Debug Deployment Configuration
+        run: |
+          echo "Checking variables..."
+          if [ -z "${EC2_HOST}" ]; then echo "❌ EC2_HOST is empty! Secret is missing or placed in Variables instead of Secrets."; else echo "✅ EC2_HOST is populated."; fi
+          if [ -z "${EC2_USER}" ]; then echo "❌ EC2_USER is empty! Secret is missing."; else echo "✅ EC2_USER is populated."; fi
+          if [ -z "${{ secrets.EC2_SSH_KEY }}" ]; then echo "❌ EC2_SSH_KEY is empty! Secret is missing."; else echo "✅ EC2_SSH_KEY is populated."; fi
+          
+          if [ -n "${EC2_HOST}" ]; then
+            echo "Checking Port 22 on ${EC2_HOST}..."
+            if nc -w 5 -z "${EC2_HOST}" 22; then
+              echo "✅ Port 22 is open and reachable from GitHub."
+            else
+              echo "❌ Port 22 is UNREACHABLE from GitHub!"
+              echo "   Your AWS EC2 Security Group is blocking connections."
+              echo "   You MUST go to AWS and open Inbound Port 22 to 0.0.0.0/0"
+              exit 1
+            fi
+          else
+            exit 1
+          fi
+
       # ─── SSH setup ───────────────────────────────────────────────────
       - name: Set up SSH
         run: |
