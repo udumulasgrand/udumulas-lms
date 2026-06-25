@@ -142,8 +142,31 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
     ).count()
     total_customers = db.query(Customer).filter(Customer.is_active == True).count()
     today_revenue = db.query(func.sum(Invoice.total_amount)).filter(
-        cast(Invoice.created_at, Date) == today
+        func.date(Invoice.created_at) == today.isoformat()
     ).scalar() or 0
+    # Breakdown of today's revenue by payment mode (Cash / UPI / Card / Bank
+    # Transfer / Online / Other) for the "Today's Revenue" detail panel.
+    today_invoices = db.query(Invoice).filter(
+        func.date(Invoice.created_at) == today.isoformat()
+    ).all()
+    # Canonical payment-mode buckets — anything unrecognised falls into "other".
+    _pm_aliases = {
+        "cash": "cash",
+        "upi": "upi",
+        "card": "card", "credit_card": "card", "debit_card": "card",
+        "bank": "bank_transfer", "bank_transfer": "bank_transfer",
+        "banktransfer": "bank_transfer", "neft": "bank_transfer",
+        "imps": "bank_transfer", "rtgs": "bank_transfer",
+        "online": "online",
+    }
+    revenue_breakdown = {
+        "cash": 0.0, "upi": 0.0, "card": 0.0,
+        "bank_transfer": 0.0, "online": 0.0, "other": 0.0,
+    }
+    for inv in today_invoices:
+        raw = (inv.payment_mode or "cash").strip().lower().replace(" ", "_")
+        bucket = _pm_aliases.get(raw, "other")
+        revenue_breakdown[bucket] += float(inv.total_amount or 0)
     # Overdue = active stays whose expected checkout *time* has passed.
     overdue_count = db.query(Checkin).filter(
         Checkin.status == CheckinStatus.active,
@@ -153,11 +176,11 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
 
     # Today's activity (last 10 events)
     recent_checkins = db.query(Checkin).filter(
-        cast(Checkin.checkin_datetime, Date) == today
+        func.date(Checkin.checkin_datetime) == today.isoformat()
     ).order_by(Checkin.checkin_datetime.desc()).limit(5).all()
     recent_checkouts = db.query(Checkin).filter(
         Checkin.status == CheckinStatus.checked_out,
-        cast(Checkin.actual_checkout, Date) == today
+        func.date(Checkin.actual_checkout) == today.isoformat()
     ).order_by(Checkin.actual_checkout.desc()).limit(5).all()
 
     activity = []
@@ -221,6 +244,7 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
         },
         "activity": activity[:10],
         "room_breakdown": chart_data,
+        "revenue_breakdown": revenue_breakdown,
         "daily_checkins": [{"day": str(d.day), "count": d.count} for d in daily_checkins]
     }
 

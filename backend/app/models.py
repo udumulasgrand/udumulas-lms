@@ -220,6 +220,12 @@ class Checkin(Base):
     additional_charges = Column(Numeric(10, 2), default=0)
     gst_amount = Column(Numeric(10, 2), default=0)
     payment_mode = Column(String(20))
+    # ── Late checkout ────────────────────────────────────────────────
+    # When staff extend a guest's checkout past the standard time, the fee is
+    # recorded here and rolled into the final invoice at checkout. The
+    # extended time itself is stored in `expected_checkout` (updated in place).
+    late_checkout_fee = Column(Numeric(10, 2), default=0)
+    late_checkout_notes = Column(Text, nullable=True)
     status = Column(String(20), default="active")
     special_notes = Column(Text)
     sms_alert_preference = Column(String(3), default="yes")
@@ -261,6 +267,10 @@ class Invoice(Base):
     # invoice's total. Shown as a deduction line on the bill.
     advance_adjusted = Column(Numeric(10, 2), default=0)
     additional_charges = Column(Numeric(10, 2), default=0)
+    # Late-checkout fee charged when the guest's checkout was extended.
+    # Tracked separately from generic additional_charges so it can be shown
+    # as its own line on the invoice.
+    late_checkout_fee = Column(Numeric(10, 2), default=0)
     discount = Column(Numeric(10, 2), default=0)
     gst_amount = Column(Numeric(10, 2), default=0)
     total_amount = Column(Numeric(10, 2), nullable=False)

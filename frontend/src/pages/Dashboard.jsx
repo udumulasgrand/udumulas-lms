@@ -2,10 +2,11 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { api, reportsAPI, bookingsAPI } from '../services/api'
 import { useSettings } from '../context/SettingsContext'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts'
-import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap, Ban, Wrench, Search, Calendar } from 'lucide-react'
+import { BedDouble, Users, DoorOpen, AlertCircle, DollarSign, TrendingUp, Clock, Zap, Ban, Wrench, Search, Calendar, ChevronDown } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import GuestSearchInput from '../components/GuestSearchInput'
+import ISTClock from '../components/ISTClock'
 
 const COLORS = ['#2E7D32', '#C62828', '#1565C0', '#E65100']
 
@@ -15,6 +16,7 @@ export default function Dashboard() {
   const [filterCategory, setFilterCategory] = useState('all')
   const [shiftNotes, setShiftNotes] = useState(() => localStorage.getItem('shiftNotes') || '')
   const [searchTerm, setSearchTerm] = useState('')
+  const [revenueExpanded, setRevenueExpanded] = useState(false)
   const [dueCheckouts, setDueCheckouts] = useState([])
   const [advanceBookings, setAdvanceBookings] = useState([])
   const { settings } = useSettings()
@@ -139,12 +141,7 @@ export default function Dashboard() {
           <h1 className="text-4xl font-bold text-gold font-display tracking-tight">{settings.hotel_name}</h1>
           <p className="text-white/60 text-sm mt-1 font-medium uppercase tracking-wider">Lodge Management System</p>
         </div>
-        <div className="text-right">
-          <p className="text-lg font-semibold text-white">
-            {new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-          </p>
-          <p className="text-sm text-gold/70 mt-1">Operational Dashboard</p>
-        </div>
+        <ISTClock variant="dark" />
       </div>
 
       {/* Quick Search with Autocomplete */}
@@ -231,13 +228,54 @@ export default function Dashboard() {
           <p className="text-4xl font-bold text-slate-900 font-display">{kpis.overdue_count ?? 0}</p>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between relative overflow-hidden">
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col relative overflow-hidden">
           <div className="absolute top-0 left-0 w-1 h-full bg-amber-500"></div>
           <div className="flex justify-between items-center mb-4">
             <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Today's Revenue</span>
             <DollarSign size={20} className="text-slate-400" />
           </div>
-          <p className="text-3xl font-bold text-slate-900 font-display">₹{(kpis.today_revenue || 0).toLocaleString('en-IN')}</p>
+          <div className="flex items-end justify-between gap-2">
+            <p className="text-3xl font-bold text-slate-900 font-display">₹{(kpis.today_revenue || 0).toLocaleString('en-IN')}</p>
+            <button
+              onClick={() => setRevenueExpanded(v => !v)}
+              className="flex items-center gap-1 text-xs font-semibold text-amber-600 hover:text-amber-700 pb-1"
+              title="View payment breakdown"
+            >
+              Breakdown
+              <ChevronDown size={14} className={`transition-transform ${revenueExpanded ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+
+          {revenueExpanded && (
+            <div className="mt-4 pt-4 border-t border-slate-100 space-y-2 animate-fade-in">
+              {(() => {
+                const rb = data?.revenue_breakdown || {}
+                const rows = [
+                  { key: 'cash', label: 'Cash', color: 'bg-emerald-500' },
+                  { key: 'upi', label: 'UPI', color: 'bg-violet-500' },
+                  { key: 'card', label: 'Card', color: 'bg-blue-500' },
+                  { key: 'bank_transfer', label: 'Bank Transfer', color: 'bg-cyan-600' },
+                  { key: 'online', label: 'Online', color: 'bg-indigo-500' },
+                  { key: 'other', label: 'Other', color: 'bg-slate-400' },
+                ]
+                const visible = rows.filter(r => (rb[r.key] || 0) > 0)
+                if (visible.length === 0) {
+                  return <p className="text-xs text-slate-400">No payments recorded today yet.</p>
+                }
+                return visible.map(r => (
+                  <div key={r.key} className="flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2 text-slate-600">
+                      <span className={`w-2.5 h-2.5 rounded-full ${r.color}`}></span>
+                      {r.label}
+                    </span>
+                    <span className="font-semibold text-slate-800">
+                      ₹{(rb[r.key] || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ))
+              })()}
+            </div>
+          )}
         </div>
       </div>
 

@@ -80,6 +80,8 @@ def checkin_to_dict(ch: Checkin):
         "additional_charges": float(ch.additional_charges) if ch.additional_charges else 0,
         "gst_amount": float(ch.gst_amount) if ch.gst_amount else 0,
         "payment_mode": ch.payment_mode,
+        "late_checkout_fee": float(ch.late_checkout_fee or 0),
+        "late_checkout_notes": ch.late_checkout_notes,
         "status": ch.status,
         "special_notes": ch.special_notes,
         "sms_alert_preference": ch.sms_alert_preference or "yes",
@@ -499,6 +501,95 @@ class CheckoutRequest(PM):
     deposit_refunded: float = 0
 
 
+class LateCheckoutRequest(PM):
+    # New checkout datetime, e.g. "2026-06-25 15:00" or ISO format. If omitted,
+    # the existing expected_checkout is left unchanged and only the fee/notes
+    # are recorded.
+    new_checkout_time: Optional[str] = None
+    late_fee: float = 0
+    notes: Optional[str] = None
+
+
+@router.put("/{checkin_id}/late-checkout")
+def set_late_checkout(checkin_id: int, body: LateCheckoutRequest,
+                      db: Session = Depends(get_db),
+                      current_user=Depends(require_permission("checkins.write"))):
+    """Extend an active guest's checkout time and record a late-checkout fee.
+
+    The fee accumulates on the check-in (so repeated extensions add up) and is
+    rolled into the final invoice automatically at checkout. An SMS is sent to
+    the guest confirming the new time and charge.
+    """
+    checkin = db.query(Checkin).filter(
+        Checkin.checkin_id == checkin_id,
+        Checkin.status == CheckinStatus.active,
+    ).first()
+    if not checkin:
+        raise HTTPException(status_code=404, detail="Active check-in not found")
+
+    if body.late_fee < 0:
+        raise HTTPException(status_code=400, detail="Late fee cannot be negative")
+
+    # Parse + apply the new checkout time if provided.
+    new_time = None
+    if body.new_checkout_time:
+        new_time = parse_checkout_datetime(body.new_checkout_time)
+        if not new_time:
+            raise HTTPException(status_code=400,
+                                detail="Invalid checkout time format")
+        # The extended time must be after the current expected checkout (or
+        # after now if none was set) — you can't "extend" to an earlier time.
+        baseline = checkin.expected_checkout or datetime.now()
+        if new_time <= baseline:
+            raise HTTPException(
+                status_code=400,
+                detail="New checkout time must be later than the current checkout time.",
+            )
+        checkin.expected_checkout = new_time
+
+    # Accumulate the fee and append notes.
+    prev_fee = float(checkin.late_checkout_fee or 0)
+    checkin.late_checkout_fee = prev_fee + float(body.late_fee or 0)
+    if body.notes:
+        stamp = datetime.now().strftime("%d-%b %H:%M")
+        existing = (checkin.late_checkout_notes or "").strip()
+        line = f"[{stamp}] {body.notes.strip()}"
+        checkin.late_checkout_notes = f"{existing}\n{line}".strip() if existing else line
+
+    db.commit()
+    db.refresh(checkin)
+
+    # SMS the guest (best-effort; never blocks the extension).
+    sms_status = "skipped"
+    try:
+        if (checkin.sms_alert_preference or "yes").lower() != "no" and checkin.customer and checkin.customer.phone:
+            from ..services.alert_service import send_sms, get_hotel_name
+            hotel = get_hotel_name(db)
+            when = (checkin.expected_checkout.strftime("%d %b %Y, %I:%M %p")
+                    if checkin.expected_checkout else "the new time")
+            fee_txt = (f" Additional charge: Rs.{float(body.late_fee):.0f}."
+                       if body.late_fee else "")
+            msg = (f"Dear {checkin.customer.first_name}, your checkout at {hotel} "
+                   f"is extended to {when}.{fee_txt}")
+            alert = send_sms(db, checkin.customer.phone, msg,
+                             checkin_id=checkin.checkin_id,
+                             customer_id=checkin.customer_id,
+                             event_type="late_checkout")
+            sms_status = getattr(alert.status, "value", str(alert.status))
+    except Exception:
+        sms_status = "error"
+
+    return {
+        "checkin_id": checkin.checkin_id,
+        "expected_checkout": checkin.expected_checkout.isoformat() if checkin.expected_checkout else None,
+        "late_checkout_fee": float(checkin.late_checkout_fee or 0),
+        "late_fee_added": float(body.late_fee or 0),
+        "late_checkout_notes": checkin.late_checkout_notes,
+        "sms_status": sms_status,
+        "message": "Late checkout recorded",
+    }
+
+
 @router.put("/{checkin_id}/checkout")
 def process_checkout(checkin_id: int, body: CheckoutRequest,
                      db: Session = Depends(get_db), current_user=Depends(require_permission("checkins.checkout"))):
@@ -525,7 +616,12 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
 
     # Calculate amounts
     room_charges = nights * float(checkin.tariff_per_night)
-    additional = body.additional_charges
+    # Any late-checkout fee accumulated during the stay is added to the bill.
+    late_fee = float(checkin.late_checkout_fee or 0)
+    # The late fee is folded into the additional charges total so existing
+    # downstream logic (GST base, invoice display) stays consistent, but it is
+    # ALSO recorded as its own invoice line for transparency.
+    additional = body.additional_charges + late_fee
     discount = body.discount
 
     # GST calculation
@@ -564,6 +660,7 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
         deposit_refunded=body.deposit_refunded,
         advance_adjusted=advance_adjusted,
         additional_charges=additional,
+        late_checkout_fee=late_fee,
         discount=discount,
         gst_amount=gst_amount,
         total_amount=total_amount,
@@ -614,6 +711,7 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
         "nights": nights,
         "room_charges": room_charges,
         "additional_charges": additional,
+        "late_checkout_fee": late_fee,
         "gst_amount": gst_amount,
         "discount": discount,
         "advance_adjusted": advance_adjusted,
@@ -710,8 +808,16 @@ def get_invoice_pdf(
             ["Tariff per night", f"₹{invoice.tariff_per_night:,.0f}", ""],
             ["Room Charges", "", f"₹{invoice.room_charges:,.2f}"],
         ]
-        if invoice.additional_charges:
-            data.append(["Additional Charges", "", f"₹{invoice.additional_charges:,.2f}"])
+        # `additional_charges` on the invoice includes the late-checkout fee
+        # (folded in for GST/total consistency). Split it back out so the bill
+        # shows a clean "Late Checkout Fee" line and a separate "Additional
+        # Charges" line for everything else.
+        late_fee = float(getattr(invoice, "late_checkout_fee", 0) or 0)
+        other_additional = float(invoice.additional_charges or 0) - late_fee
+        if other_additional > 0.005:
+            data.append(["Additional Charges", "", f"₹{other_additional:,.2f}"])
+        if late_fee > 0.005:
+            data.append(["Late Checkout Fee", "", f"₹{late_fee:,.2f}"])
         if invoice.gst_amount:
             data.append(["GST", "", f"₹{invoice.gst_amount:,.2f}"])
         if invoice.discount:

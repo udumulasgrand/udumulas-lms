@@ -3,6 +3,7 @@ import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import AgentBadge from '../Agent/AgentBadge'
+import ISTClock from '../ISTClock'
 import {
   LayoutDashboard, BedDouble, Users, LogIn, Bell, BarChart2,
   Upload, Settings, Menu, X, LogOut, ChevronRight, Shield,
@@ -149,11 +150,9 @@ export default function Layout() {
             {sidebarOpen && isDesktop ? <X size={20} /> : <Menu size={20} />}
           </button>
           <div className="flex-1" />
-          <span className="text-xs text-gray-400 font-body hidden sm:block">
-            {new Date().toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-          </span>
+          <ISTClock variant="light" showDate={false} className="hidden sm:block" />
           <span className="text-xs text-gray-400 font-body sm:hidden">
-            {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+            {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}
           </span>
         </header>
 

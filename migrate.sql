@@ -52,3 +52,29 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS advance_adjusted     NUMERIC(10,2)
 -- ────────────────────────────────────────────────────────────────────
 
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS booking_id INTEGER REFERENCES bookings(booking_id);
+
+-- ────────────────────────────────────────────────────────────────────
+-- 2026-06 release: staff RBAC + two-factor login.
+--   users.permissions      — JSON list of per-staff module permissions
+--   users.otp_mode         — none | sms | pin
+--   users.static_pin_hash  — bcrypt hash of the static PIN (pin mode)
+--   users.otp_code         — transient SMS OTP
+--   users.otp_expires_at   — SMS OTP expiry
+-- ────────────────────────────────────────────────────────────────────
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions     TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_mode        VARCHAR(10) DEFAULT 'none';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS static_pin_hash VARCHAR(255);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_code        VARCHAR(10);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_expires_at  TIMESTAMP;
+
+-- ────────────────────────────────────────────────────────────────────
+-- 2026-06 release: late checkout + invoice late fee.
+--   checkins.late_checkout_fee    — accumulated late-checkout fee on the stay
+--   checkins.late_checkout_notes  — timestamped late-checkout remarks
+--   invoices.late_checkout_fee    — late fee shown as its own invoice line
+-- ────────────────────────────────────────────────────────────────────
+
+ALTER TABLE checkins ADD COLUMN IF NOT EXISTS late_checkout_fee   NUMERIC(10,2) DEFAULT 0;
+ALTER TABLE checkins ADD COLUMN IF NOT EXISTS late_checkout_notes TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS late_checkout_fee   NUMERIC(10,2) DEFAULT 0;

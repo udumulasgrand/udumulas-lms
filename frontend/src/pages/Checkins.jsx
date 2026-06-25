@@ -17,6 +17,9 @@ export default function Checkins() {
   const [total, setTotal] = useState(0);
   const [selectedCheckin, setSelectedCheckin] = useState(null);
   const [checkoutTarget, setCheckoutTarget] = useState(null);
+  const [lateTarget, setLateTarget] = useState(null);
+  const [lateData, setLateData] = useState({ new_checkout_time: "", late_fee: 0, notes: "" });
+  const [savingLate, setSavingLate] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [showCheckinModal, setShowCheckinModal] = useState(false);
   const [invoiceData, setInvoiceData] = useState(null);
@@ -146,6 +149,45 @@ export default function Checkins() {
     }
   };
 
+  // Open the Late Checkout modal, pre-filling the time input with the current
+  // expected checkout (so staff just nudge it forward).
+  const openLate = (c) => {
+    let prefill = "";
+    if (c.expected_checkout) {
+      // datetime-local wants "YYYY-MM-DDTHH:mm" in local time.
+      const d = new Date(c.expected_checkout);
+      const pad = (n) => String(n).padStart(2, "0");
+      prefill = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    setLateData({ new_checkout_time: prefill, late_fee: 0, notes: "" });
+    setLateTarget(c);
+  };
+
+  const handleLateCheckout = async () => {
+    if (!lateTarget) return;
+    setSavingLate(true);
+    try {
+      const payload = {
+        late_fee: parseFloat(lateData.late_fee) || 0,
+        notes: lateData.notes || undefined,
+      };
+      // datetime-local gives "YYYY-MM-DDTHH:mm"; backend parser accepts a
+      // space or 'T' separator, so send as-is.
+      if (lateData.new_checkout_time) {
+        payload.new_checkout_time = lateData.new_checkout_time.replace("T", " ");
+      }
+      const res = await api.put(`/checkins/${lateTarget.checkin_id}/late-checkout`, payload);
+      const feeMsg = payload.late_fee ? ` Fee added: ₹${payload.late_fee}.` : "";
+      toast.success(`Late checkout updated.${feeMsg}`);
+      setLateTarget(null);
+      fetchCheckins();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || err.message || "Late checkout failed");
+    } finally {
+      setSavingLate(false);
+    }
+  };
+
   const handleDownloadPDF = async (checkinId, invoiceNo) => {
     try {
       const blob = await api.get(`/checkins/${checkinId}/invoice/pdf`, { responseType: 'blob' });
@@ -245,6 +287,7 @@ export default function Checkins() {
                     <StatusBadge status={c.status} isOverdue={isOverdue} />
                     <div className="flex gap-2">
                       <button onClick={() => setSelectedCheckin(c)} className="p-2 text-navy border border-gray-100 rounded-lg"><Eye size={14} /></button>
+                      {c.status === "active" && <button onClick={() => openLate(c)} className="px-2.5 py-1.5 bg-amber-50 text-amber-700 rounded-lg text-xs font-bold flex items-center gap-1"><Clock size={12} /> Late</button>}
                       {c.status === "active" && <button onClick={() => setCheckoutTarget(c)} className="px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-bold flex items-center gap-1"><LogOut size={12} /> Checkout</button>}
                     </div>
                   </div>
@@ -284,6 +327,7 @@ export default function Checkins() {
                   <td className="px-6 py-4">
                     <div className="flex gap-2">
                       <button onClick={() => setSelectedCheckin(c)} className="p-1.5 text-gray-400 hover:text-navy hover:bg-navy/10 rounded-lg"><Eye size={14} /></button>
+                      {c.status === "active" && <button onClick={() => openLate(c)} className="flex items-center gap-1 px-3 py-1.5 bg-amber-50 text-amber-700 hover:bg-amber-100 rounded-lg text-xs font-medium"><Clock size={12} /> Late Checkout</button>}
                       {c.status === "active" && <button onClick={() => setCheckoutTarget(c)} className="flex items-center gap-1 px-3 py-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-medium"><LogOut size={12} /> Checkout</button>}
                     </div>
                   </td>
@@ -331,6 +375,59 @@ export default function Checkins() {
         </div>
       )}
 
+      {/* Late Checkout Modal */}
+      {lateTarget && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl">
+            <div className="text-center mb-5">
+              <div className="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-3"><Clock size={24} className="text-amber-600" /></div>
+              <h3 className="text-lg font-bold">Late Checkout</h3>
+              <p className="text-sm text-gray-500 mt-1">Room {lateTarget.room_number}: {lateTarget.customer?.first_name} {lateTarget.customer?.last_name}</p>
+              {Number(lateTarget.late_checkout_fee) > 0 && (
+                <p className="text-xs text-amber-600 mt-1">Existing late fee: ₹{Number(lateTarget.late_checkout_fee).toLocaleString("en-IN")}</p>
+              )}
+            </div>
+            <div className="space-y-4 mb-6">
+              <div>
+                <label className="text-[10px] font-bold text-gray-400 uppercase">New Checkout Time</label>
+                <input
+                  type="datetime-local"
+                  className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                  value={lateData.new_checkout_time}
+                  onChange={e => setLateData({ ...lateData, new_checkout_time: e.target.value })}
+                />
+                <p className="text-[10px] text-gray-400 mt-1">Leave unchanged to only add a fee/note.</p>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-gray-400 uppercase">Late Checkout Fee (₹)</label>
+                <input
+                  type="number" min="0"
+                  className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                  value={lateData.late_fee}
+                  onChange={e => setLateData({ ...lateData, late_fee: parseFloat(e.target.value) || 0 })}
+                  placeholder="e.g. 400"
+                />
+                <p className="text-[10px] text-gray-400 mt-1">Added to the final bill at checkout.</p>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-gray-400 uppercase">Notes (optional)</label>
+                <input
+                  type="text"
+                  className="w-full mt-1 px-3 py-2 border rounded-lg text-sm"
+                  value={lateData.notes}
+                  onChange={e => setLateData({ ...lateData, notes: e.target.value })}
+                  placeholder="Reason / remarks"
+                />
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setLateTarget(null)} className="flex-1 py-2.5 border rounded-xl text-gray-700 text-sm">Cancel</button>
+              <button onClick={handleLateCheckout} disabled={savingLate} className="flex-1 py-2.5 bg-amber-600 text-white rounded-xl text-sm font-semibold disabled:opacity-60">{savingLate ? "Saving..." : "Save"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Detail Modal */}
       {selectedCheckin && <CheckinDetailModal checkin={selectedCheckin} onClose={() => setSelectedCheckin(null)} />}
       
@@ -370,6 +467,15 @@ function CheckinDetailModal({ checkin, onClose }) {
           <Info label="Tariff" value={`₹${checkin.tariff_per_night}`} />
           <Info label="Check-in" value={formatDateTime(checkin.checkin_datetime)} />
           <Info label="Expected Out" value={checkin.expected_checkout ? formatDateTime(checkin.expected_checkout) : "Open"} />
+          {Number(checkin.late_checkout_fee) > 0 && (
+            <Info label="Late Checkout Fee" value={`₹${Number(checkin.late_checkout_fee).toLocaleString("en-IN")}`} />
+          )}
+          {checkin.late_checkout_notes && (
+            <div className="col-span-2">
+              <p className="text-[10px] text-gray-400 uppercase font-bold">Late Checkout Notes</p>
+              <p className="text-sm font-medium text-gray-800 whitespace-pre-line">{checkin.late_checkout_notes}</p>
+            </div>
+          )}
         </div>
       </div>
     </div>

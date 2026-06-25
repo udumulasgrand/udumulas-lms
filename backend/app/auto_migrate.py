@@ -37,9 +37,12 @@ _ADDITIVE_COLUMNS = {
     ],
     "checkins": [
         ("advance_paid",         "NUMERIC(10,2) DEFAULT 0"),
+        ("late_checkout_fee",    "NUMERIC(10,2) DEFAULT 0"),
+        ("late_checkout_notes",  "TEXT"),
     ],
     "invoices": [
         ("advance_adjusted",     "NUMERIC(10,2) DEFAULT 0"),
+        ("late_checkout_fee",    "NUMERIC(10,2) DEFAULT 0"),
     ],
     "alerts": [
         ("booking_id",           "INTEGER REFERENCES bookings(booking_id)"),
