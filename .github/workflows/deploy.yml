@@ -67,9 +67,59 @@ jobs:
       # ─── SSH setup ───────────────────────────────────────────────────
       - name: Set up SSH
         run: |
+          set -e
+          # Validate the required secrets up front with clear messages, instead
+          # of failing later on a cryptic "mkdir/ssh-keyscan" error. (GitHub
+          # labels the whole step by its first line, which is why an empty
+          # EC2_HOST shows up as "Run mkdir -p ~/.ssh".)
+          if [ -z "${EC2_HOST}" ]; then
+            echo "✗ Secret EC2_HOST is empty or not set."
+            echo "  Add it under: repo Settings → Secrets and variables → Actions → New repository secret"
+            echo "  EC2_HOST = your EC2 public DNS or IP (e.g. ec2-13-1-2-3.ap-south-1.compute.amazonaws.com)"
+            exit 1
+          fi
+          if [ -z "${{ secrets.EC2_SSH_KEY }}" ]; then
+            echo "✗ Secret EC2_SSH_KEY is empty or not set."
+            echo "  EC2_SSH_KEY = the FULL private key (including the BEGIN/END lines)"
+            echo "  whose matching public key is in ~/.ssh/authorized_keys on the EC2 box."
+            exit 1
+          fi
+          if [ -z "${EC2_USER}" ]; then
+            echo "✗ Secret EC2_USER is empty or not set (should be 'ubuntu' on Ubuntu AMIs)."
+            exit 1
+          fi
+
           mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy_key
+          # Write the key exactly as provided; ensure a trailing newline (a key
+          # without one is a very common "invalid format" cause).
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
+
+          # Sanity-check the key parses before we try to use it.
+          if ! ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null 2>&1; then
+            echo "✗ EC2_SSH_KEY does not parse as a valid private key."
+            echo "  Common causes: copied only part of the key, extra spaces, or"
+            echo "  CRLF line endings. Re-copy the whole PEM file including the"
+            echo "  '-----BEGIN ... PRIVATE KEY-----' and '-----END ...-----' lines."
+            exit 1
+          fi
+
+          # Pre-trust the host. Don't let a transient keyscan failure kill the
+          # job — StrictHostKeyChecking=no on the ssh calls is the real guard.
+          ssh-keyscan -H "${EC2_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || \
+            echo "note: ssh-keyscan did not return a key (continuing; StrictHostKeyChecking=no is used)."
+
+          # Fail fast with a clear message if we can't actually reach the host,
+          # rather than 8 steps later.
+          if ! ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+                   -o ConnectTimeout=15 -o BatchMode=yes \
+                   "${EC2_USER}@${EC2_HOST}" 'echo SSH_OK' 2>/tmp/ssh_err; then
+            echo "✗ Could not SSH to ${EC2_USER}@${EC2_HOST}."
+            sed 's/^/    ssh: /' /tmp/ssh_err || true
+            echo "  Check: EC2 is running; Security Group allows port 22 from GitHub runners (0.0.0.0/0 or the Actions IP ranges); EC2_USER matches the AMI; the key pair matches."
+            exit 1
+          fi
+          echo "✓ SSH connection to ${EC2_USER}@${EC2_HOST} verified."
 
       - name: Prepare app dir on EC2
         run: |
