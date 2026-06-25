@@ -44,8 +44,19 @@ export default function Login() {
         toast.success('Welcome back!')
       }
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Login failed. Please try again.'
-      setError(typeof msg === 'string' ? msg : 'Login failed.')
+      let msg
+      if (err.response) {
+        // Server responded with an error status — show its message
+        // (e.g. "Invalid username or password", "Account locked...").
+        msg = err.response.data?.detail
+          || `Login failed (server error ${err.response.status}).`
+      } else if (err.request) {
+        // Request was made but no response — network / CORS / server down.
+        msg = 'Cannot reach the server. Check your connection or try again shortly.'
+      } else {
+        msg = err.message || 'Login failed. Please try again.'
+      }
+      setError(typeof msg === 'string' ? msg : 'Login failed. Please try again.')
     } finally {
       setLoading(false)
     }

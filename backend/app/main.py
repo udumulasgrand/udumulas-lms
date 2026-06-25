@@ -217,15 +217,41 @@ app = FastAPI(
 )
 
 # ─── CORS ─────────────────────────────────────────────────────────────
-cors_origins = os.getenv("CORS_ORIGINS",
-                         "http://localhost:3000,http://localhost:5173").split(",")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[o.strip() for o in cors_origins if o.strip()],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Same-origin deployments (frontend + /api proxied by the same nginx) don't
+# actually need CORS at all. But many deployments hit the API from a different
+# origin (a raw EC2 IP, a domain, a dev box), and a mismatch here is the #1
+# cause of a silent "Login failed" — the request succeeds server-side but the
+# browser blocks the response. To make this robust:
+#   * "*" (or CORS_ORIGINS unset to "*") allows any origin.
+#   * Otherwise we honour the explicit list AND also allow any http(s) origin
+#     via a permissive regex, so a missing entry doesn't silently break login.
+# allow_credentials must be False when using a wildcard, so we branch.
+_raw_cors = os.getenv("CORS_ORIGINS", "").strip()
+cors_origins = [o.strip() for o in _raw_cors.split(",") if o.strip()]
+
+if not cors_origins or "*" in cors_origins:
+    # Wildcard mode. Credentials cannot be used with "*", and this app sends
+    # the auth token in a header (not a cookie), so disabling credentials is
+    # safe and avoids the silent-block failure mode entirely.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    # Explicit allow-list (credentials enabled) PLUS a permissive regex so an
+    # origin that isn't listed verbatim (e.g. the server's public IP) still
+    # works instead of failing login outright.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_origin_regex=r"https?://.*",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 # ─── Static / uploads ─────────────────────────────────────────────────
 os.makedirs("uploads/id_proofs", exist_ok=True)

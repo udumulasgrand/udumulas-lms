@@ -72,7 +72,12 @@ axiosInst.interceptors.response.use(
   r => r,
   err => {
     const status = err.response?.status;
-    if (status === 401) {
+    const url = err.config?.url || "";
+    // A 401 from the login/verify endpoints is an expected "bad credentials"
+    // response — let the Login page render the message. Only force a logout
+    // redirect for 401s on OTHER endpoints (expired/again invalid token).
+    const isAuthAttempt = url.includes("/auth/login") || url.includes("/auth/verify-otp");
+    if (status === 401 && !isAuthAttempt) {
       localStorage.removeItem("lms_token");
       localStorage.removeItem("lms_user");
       window.location.href = "/login";
