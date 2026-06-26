@@ -108,7 +108,7 @@ services:
     expose:
       - "80"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "--tries=1", "http://localhost/"]
+      test: ["CMD", "wget", "-qO-", "--tries=1", "http://127.0.0.1/"]
       interval: 30s
       timeout: 5s
       retries: 5
