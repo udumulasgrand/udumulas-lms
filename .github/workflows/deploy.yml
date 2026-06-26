@@ -153,7 +153,7 @@ jobs:
             echo 'Pre-pulling base images...'
             for i in 1 2 3; do
               docker pull python:3.11-slim && docker pull nginx:alpine && break || {
-                echo "Pull failed (attempt $i/3), retrying in 10s..."
+                echo \"Pull failed (attempt \$i/3), retrying in 10s...\"
                 sleep 10
               }
             done
