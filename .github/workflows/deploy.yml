@@ -149,6 +149,20 @@ jobs:
 
             echo '--- Disk before build ---'; df -h /
 
+            # --- Network Healing ---
+            echo 'Applying network healing (IPv4 preference + MTU clamp)...'
+            if [ -f /etc/gai.conf ]; then
+              sudo sed -i 's/#precedence ::ffff:0:0\/96  100/precedence ::ffff:0:0\/96  100/' /etc/gai.conf || true
+            fi
+            DEFAULT_IF=\$(ip route show default | awk '{print \$5}' | head -n 1)
+            if [ -n \"\${DEFAULT_IF}\" ]; then
+              sudo ip link set dev \"\${DEFAULT_IF}\" mtu 1420 || true
+            fi
+
+            # Test internet connectivity to Docker Hub
+            echo 'Testing connectivity to Docker Hub...'
+            curl -I --connect-timeout 5 https://registry-1.docker.io/v2/ || echo 'Connection to Docker Registry failed, proceeding anyway'
+
             # Pre-pull base images with retries to prevent transient Docker Hub TLS handshake timeouts
             echo 'Pre-pulling base images...'
             for i in 1 2 3; do
