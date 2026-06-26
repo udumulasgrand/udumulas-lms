@@ -149,6 +149,15 @@ jobs:
 
             echo '--- Disk before build ---'; df -h /
 
+            # Pre-pull base images with retries to prevent transient Docker Hub TLS handshake timeouts
+            echo 'Pre-pulling base images...'
+            for i in 1 2 3; do
+              docker pull python:3.11-slim && docker pull nginx:alpine && break || {
+                echo "Pull failed (attempt $i/3), retrying in 10s..."
+                sleep 10
+              }
+            done
+
             # Build and start the stack. Docker compose will build the backend
             # and frontend images using local cache where possible, and start the services.
             set -a; . ./.env.production; set +a
