@@ -97,9 +97,7 @@ services:
     image: udumulas-lms-frontend:latest
     build:
       context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_URL: ${VITE_API_URL:-/api}
+      dockerfile: Dockerfile.prod
     container_name: udumulas_lms_frontend
     restart: unless-stopped
     depends_on:

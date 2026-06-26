@@ -23,46 +23,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      # ──────────────────────────────────────────────────────────────
-      #  BUILD THE IMAGES *ON THE RUNNER* (fast 4-vCPU / 16 GB machine).
-      #  The EC2 box never compiles anything — it only loads finished
-      #  images. This is what turns a ~10-minute on-EC2 build into a
-      #  ~60-90s runner build + a quick image transfer.
-      #
-      #  GitHub Actions cache (type=gha) persists Docker layers between
-      #  runs, so unchanged deps (pip/npm) are reused and rebuilds are
-      #  near-instant.
-      # ──────────────────────────────────────────────────────────────
-      - name: Build backend image
-        uses: docker/build-push-action@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          context: ./backend
-          file: ./backend/Dockerfile
-          tags: udumulas-lms-backend:latest
-          outputs: type=docker,dest=/tmp/backend.tar
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
+          node-version: 18
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
-      - name: Build frontend image
-        uses: docker/build-push-action@v6
-        with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
-          build-args: |
-            VITE_API_URL=/api
-          tags: udumulas-lms-frontend:latest
-          outputs: type=docker,dest=/tmp/frontend.tar
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
-
-      - name: Compress images
+      - name: Install frontend dependencies and build
         run: |
-          gzip -1 -f /tmp/backend.tar
-          gzip -1 -f /tmp/frontend.tar
-          ls -lh /tmp/*.tar.gz
+          cd frontend
+          npm ci
+          VITE_API_URL=/api npm run build
 
       # ─── SSH setup ───────────────────────────────────────────────────
       - name: Set up SSH
@@ -127,17 +99,18 @@ jobs:
               "${EC2_USER}@${EC2_HOST}" \
               "sudo mkdir -p ${APP_DIR} && sudo chown -R ${EC2_USER}:${EC2_USER} ${APP_DIR}"
 
-      # ─── Sync ONLY the compose/config files (no source needed; the app
-      #     code is already baked into the images we built on the runner) ──
-      - name: Sync deploy config to EC2
+      # ─── Sync codebase & built assets to EC2 ──────────────────────────
+      - name: Sync deploy codebase to EC2
         run: |
           rsync -avz --delete \
             --exclude='.git/' \
             --exclude='node_modules/' \
             --exclude='__pycache__/' \
             --exclude='*.pyc' \
-            --exclude='backend/' \
-            --exclude='frontend/' \
+            --exclude='frontend/node_modules/' \
+            --exclude='frontend/src/' \
+            --exclude='frontend/public/' \
+            --exclude='backend/__pycache__/' \
             --exclude='.env' \
             --exclude='.env.local' \
             --exclude='.env.production' \
@@ -156,15 +129,8 @@ jobs:
               "${EC2_USER}@${EC2_HOST}" \
               "mkdir -p ${APP_DIR}/nginx/conf.d ${APP_DIR}/nginx/certs"
 
-      # ─── Transfer the built images ──────────────────────────────────
-      - name: Copy images to EC2
-        run: |
-          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
-            /tmp/backend.tar.gz /tmp/frontend.tar.gz \
-            "${EC2_USER}@${EC2_HOST}:${APP_DIR}/"
-
-      # ─── Load images + start stack (NO build step on EC2) ───────────
-      - name: Load images and start stack on EC2
+      # ─── Build and start stack on EC2 ─────────────────────────────────
+      - name: Build and start stack on EC2
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
               "${EC2_USER}@${EC2_HOST}" "
@@ -181,46 +147,19 @@ jobs:
             sudo systemctl stop nginx 2>/dev/null || true
             sudo systemctl disable nginx 2>/dev/null || true
 
-            echo '--- Disk before cleanup ---'; df -h /
+            echo '--- Disk before build ---'; df -h /
 
-            # Take old stack down so old images can be replaced
-            docker compose -f docker-compose.prod.yml --env-file .env.production down --remove-orphans || true
+            # Build and start the stack. Docker compose will build the backend
+            # and frontend images using local cache where possible, and start the services.
+            set -a; . ./.env.production; set +a
+            docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build --remove-orphans
 
-            # Remove dangling layers and any old copies of OUR images (by tag)
-            # so a redeploy doesn't accumulate untagged image bloat. Base
-            # images (postgres/nginx) are kept so they don't re-pull.
+            # Clean up old unused images/layers (leaves build cache intact)
             docker image prune -f || true
-            docker rmi udumulas-lms-backend:latest udumulas-lms-frontend:latest 2>/dev/null || true
-            docker builder prune -f 2>/dev/null || true
             sudo journalctl --vacuum-size=50M 2>/dev/null || true
             sudo apt-get clean 2>/dev/null || true
 
-            # Guard: image load needs free space to decompress + import. If the
-            # root volume is nearly full the load will fail halfway and leave a
-            # broken state — fail early with a clear message instead.
-            FREE_MB=\$(df -Pm / | awk 'NR==2{print \$4}')
-            echo \"Free space on /: \${FREE_MB} MB\"
-            if [ \"\${FREE_MB:-0}\" -lt 1200 ]; then
-              echo \"✗ Only \${FREE_MB} MB free on /. Need ~1.2 GB to load the images.\"
-              echo \"   Grow the EBS root volume (recommend 20-30 GB):\"
-              echo \"     sudo growpart /dev/xvda 1 && sudo resize2fs /dev/xvda1\"
-              echo \"   or run:  docker system prune -af\"
-              exit 1
-            fi
-
-            echo '--- Loading freshly-built images ---'
-            gunzip -f backend.tar.gz
-            gunzip -f frontend.tar.gz
-            docker load -i backend.tar
-            docker load -i frontend.tar
-            rm -f backend.tar frontend.tar
-
-            echo '--- Disk after load ---'; df -h /
-
-            # Start the stack. Compose will use the images we just loaded
-            # (tagged udumulas-lms-backend:latest / -frontend:latest).
-            set -a; . ./.env.production; set +a
-            docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+            echo '--- Disk after build ---'; df -h /
 
             echo 'Waiting 15s for DB to be ready...'
             sleep 15
