@@ -470,12 +470,12 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
     ).count()
     total_customers = db.query(Customer).filter(Customer.is_active == True).count()
     today_revenue = db.query(func.sum(Invoice.total_amount)).filter(
-        func.date(Invoice.created_at) == today.isoformat()
+        cast(Invoice.created_at, Date) == today
     ).scalar() or 0
     # Breakdown of today's revenue by payment mode (Cash / UPI / Card / Bank
     # Transfer / Online / Other) for the "Today's Revenue" detail panel.
     today_invoices = db.query(Invoice).filter(
-        func.date(Invoice.created_at) == today.isoformat()
+        cast(Invoice.created_at, Date) == today
     ).all()
     # Canonical payment-mode buckets — anything unrecognised falls into "other".
     _pm_aliases = {
@@ -507,11 +507,11 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
 
     # Today's activity (last 10 events)
     recent_checkins = db.query(Checkin).filter(
-        func.date(Checkin.checkin_datetime) == today.isoformat()
+        cast(Checkin.checkin_datetime, Date) == today
     ).order_by(Checkin.checkin_datetime.desc()).limit(5).all()
     recent_checkouts = db.query(Checkin).filter(
         Checkin.status == CheckinStatus.checked_out,
-        func.date(Checkin.actual_checkout) == today.isoformat()
+        cast(Checkin.actual_checkout, Date) == today
     ).order_by(Checkin.actual_checkout.desc()).limit(5).all()
 
     activity = []
@@ -554,11 +554,11 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
     # Last 30 days checkins
     thirty_days_ago = today - timedelta(days=30)
     daily_checkins = db.query(
-        func.date(Checkin.checkin_datetime).label("day"),
+        cast(Checkin.checkin_datetime, Date).label("day"),
         func.count(Checkin.checkin_id).label("count")
     ).filter(
-        Checkin.checkin_datetime >= thirty_days_ago
-    ).group_by(func.date(Checkin.checkin_datetime)).order_by(func.date(Checkin.checkin_datetime)).all()
+        cast(Checkin.checkin_datetime, Date) >= thirty_days_ago
+    ).group_by(cast(Checkin.checkin_datetime, Date)).order_by(cast(Checkin.checkin_datetime, Date)).all()
 
     return {
         "kpis": {

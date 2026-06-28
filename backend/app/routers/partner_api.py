@@ -26,7 +26,7 @@ Rate limiting & quotas honored from agency config (daily_booking_limit, etc.).
 """
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func, and_, or_
+from sqlalchemy import func, and_, or_, cast, Date
 from pydantic import BaseModel, EmailStr, Field, validator
 from typing import Optional, List
 from datetime import date
@@ -100,10 +100,10 @@ def _rooms_available_for_dates(db: Session, room_type: str,
         r[0] for r in db.query(Checkin.room_id).filter(
             Checkin.room_id.isnot(None),
             Checkin.status == CheckinStatus.active,
-            func.date(Checkin.checkin_datetime) < checkout_dt.isoformat(),
+            cast(Checkin.checkin_datetime, Date) < checkout_dt,
             or_(
                 Checkin.expected_checkout.is_(None),
-                func.date(Checkin.expected_checkout) > checkin_dt.isoformat(),
+                cast(Checkin.expected_checkout, Date) > checkin_dt,
             ),
         ).all() if r[0] is not None
     })
