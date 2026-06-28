@@ -95,7 +95,7 @@ def customer_to_dict(c: Customer, include_history: bool = False):
                 "room_type": ch.room.room_type if ch.room else None,
                 "checkin_datetime": ch.checkin_datetime.isoformat(),
                 "expected_checkout": ch.expected_checkout.isoformat() if ch.expected_checkout else None,
-                "tariff_per_night": float(ch.tariff_per_night),
+                "tariff_per_night": float(ch.tariff_per_night or 0),
                 "deposit_amount": float(ch.deposit_amount or 0),
             }
             for ch in (c.checkins or [])
@@ -107,7 +107,7 @@ def customer_to_dict(c: Customer, include_history: bool = False):
                 "room_number": ch.room.room_number if ch.room else None,
                 "room_type": ch.room.room_type if ch.room else None,
                 "checkin_datetime": ch.checkin_datetime.isoformat(),
-                "tariff_per_night": float(ch.tariff_per_night)
+                "tariff_per_night": float(ch.tariff_per_night or 0)
             }
             for ch in (c.checkins or [])
             if ch.status == CheckinStatus.active
@@ -124,7 +124,7 @@ def customer_to_dict(c: Customer, include_history: bool = False):
                 "actual_checkout": ch.actual_checkout.isoformat() if ch.actual_checkout else None,
                 "expected_checkout": ch.expected_checkout.isoformat() if ch.expected_checkout else None,
                 "members_count": ch.members_count,
-                "deposit_amount": float(ch.deposit_amount),
+                "deposit_amount": float(ch.deposit_amount or 0),
                 "total_amount": float(ch.total_amount) if ch.total_amount else None,
                 "status": ch.status,
                 "payment_mode": ch.payment_mode,
@@ -158,7 +158,7 @@ def autocomplete_customer(phone: str = Query(...), db: Session = Depends(get_db)
             Customer.phone.like(like),
             Customer.first_name.ilike(like),
             Customer.last_name.ilike(like),
-            (Customer.first_name + " " + Customer.last_name).ilike(like),
+            func.concat(Customer.first_name, " ", Customer.last_name).ilike(like),
         )
     ).limit(10).all()
     def _last_room(c):
@@ -189,7 +189,7 @@ def list_customers(
             Customer.first_name.ilike(f"%{search}%"),
             Customer.last_name.ilike(f"%{search}%"),
             Customer.phone.like(f"%{search}%"),
-            (Customer.first_name + ' ' + Customer.last_name).ilike(f"%{search}%")
+            func.concat(Customer.first_name, ' ', Customer.last_name).ilike(f"%{search}%")
         ))
     if phone:
         query = query.filter(Customer.phone.like(f"%{phone}%"))
