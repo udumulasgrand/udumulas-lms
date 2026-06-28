@@ -1,93 +1,162 @@
 /**
  * Date / time utilities for the lodge UI.
  *
- * Lodge operations are 24-hour based, so we always show both date AND
- * time (e.g. "08-May-2026 10:30 AM") for check-in / check-out fields.
+ * Business timezone is India Standard Time (Asia/Kolkata). Do not rely on the
+ * browser timezone because owners/staff may access the app from outside India.
+ * Datetime-local inputs still use plain "YYYY-MM-DDTHH:mm" values; those values
+ * represent IST wall-clock time throughout the app.
  */
+
+export const APP_TIME_ZONE = 'Asia/Kolkata';
 
 const MONTHS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
 ];
 
-/** Format a Date / ISO string as "08-May-2026 10:30 AM". */
+const DATE_TIME_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2}))?)?/;
+
+function pad(n) {
+  return String(n).padStart(2, '0');
+}
+
+function partsFromPlain(value) {
+  if (typeof value !== 'string') return null;
+  const m = value.match(DATE_TIME_RE);
+  if (!m) return null;
+  return {
+    year: Number(m[1]),
+    month: Number(m[2]),
+    day: Number(m[3]),
+    hour: Number(m[4] || 0),
+    minute: Number(m[5] || 0),
+    second: Number(m[6] || 0),
+  };
+}
+
+function intlParts(date = new Date()) {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: APP_TIME_ZONE,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const bag = {};
+  formatter.formatToParts(date).forEach(part => { bag[part.type] = part.value; });
+  return {
+    year: Number(bag.year),
+    month: Number(bag.month),
+    day: Number(bag.day),
+    hour: Number(bag.hour),
+    minute: Number(bag.minute),
+    second: Number(bag.second || 0),
+  };
+}
+
+function plainPartsToMs(parts) {
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour || 0, parts.minute || 0, parts.second || 0, 0);
+}
+
+function plainValueToMs(value) {
+  const parts = partsFromPlain(value);
+  if (parts) return plainPartsToMs(parts);
+  const d = value instanceof Date ? value : new Date(value);
+  return isNaN(d.getTime()) ? NaN : d.getTime();
+}
+
+function msToDateTimeLocal(ms) {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+/** Current IST date string: YYYY-MM-DD. */
+export function todayDateStringIST() {
+  const p = intlParts(new Date());
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+}
+
+/** Format a Date / ISO string as "08-Jun-2026 10:30 AM" in IST. */
 export function formatDateTime(value, fallback = '—') {
   if (!value) return fallback;
-  const d = value instanceof Date ? value : new Date(value);
-  if (isNaN(d.getTime())) return fallback;
 
-  const day = String(d.getDate()).padStart(2, '0');
-  const mon = MONTHS[d.getMonth()];
-  const year = d.getFullYear();
+  let p = partsFromPlain(value);
+  if (!p) {
+    const d = value instanceof Date ? value : new Date(value);
+    if (isNaN(d.getTime())) return fallback;
+    p = intlParts(d);
+  }
 
-  let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, '0');
+  const day = pad(p.day);
+  const mon = MONTHS[p.month - 1];
+  const year = p.year;
+  let hours = p.hour;
+  const minutes = pad(p.minute);
   const ampm = hours >= 12 ? 'PM' : 'AM';
   hours = hours % 12 || 12;
-  const hh = String(hours).padStart(2, '0');
+  const hh = pad(hours);
 
   return `${day}-${mon}-${year} ${hh}:${minutes} ${ampm}`;
 }
 
-/** Format a Date / ISO string as "08-May-2026" (no time). */
+/** Format a Date / ISO string as "08-Jun-2026" in IST. */
 export function formatDate(value, fallback = '—') {
   if (!value) return fallback;
-  const d = value instanceof Date ? value : new Date(value);
-  if (isNaN(d.getTime())) return fallback;
 
-  const day = String(d.getDate()).padStart(2, '0');
-  const mon = MONTHS[d.getMonth()];
-  const year = d.getFullYear();
-  return `${day}-${mon}-${year}`;
+  let p = partsFromPlain(value);
+  if (!p) {
+    const d = value instanceof Date ? value : new Date(value);
+    if (isNaN(d.getTime())) return fallback;
+    p = intlParts(d);
+  }
+
+  return `${pad(p.day)}-${MONTHS[p.month - 1]}-${p.year}`;
 }
 
 /**
  * Build the value string for an `<input type="datetime-local">`.
- * Returns "YYYY-MM-DDTHH:MM" in *local* time (the format the input expects).
+ * Returns "YYYY-MM-DDTHH:MM" in IST wall-clock time.
  */
 export function toDateTimeLocalInput(value) {
+  if (typeof value === 'string') {
+    const p = partsFromPlain(value);
+    if (p) return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
+  }
   const d = value instanceof Date ? value : new Date(value);
   if (isNaN(d.getTime())) return '';
-
-  const pad = (n) => String(n).padStart(2, '0');
-  return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    `T${pad(d.getHours())}:${pad(d.getMinutes())}`
-  );
+  const p = intlParts(d);
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
 }
 
-/** Round a Date up to the next 15-minute slot, mutating it in place. */
-function roundUpToQuarterHour(d) {
-  d.setSeconds(0, 0);
-  d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15);
-  return d;
+/** Add milliseconds to a datetime-local value, preserving IST/plain-time semantics. */
+export function addMillisecondsToDateTimeLocal(value, msToAdd) {
+  const base = plainValueToMs(value);
+  if (Number.isNaN(base)) return '';
+  return msToDateTimeLocal(base + msToAdd);
 }
 
-/**
- * Default check-in datetime = now, rounded up to the next 15-min slot.
- * Used so that defaultCheckin + defaultExpectedCheckout differ by *exactly*
- * 24 hours — otherwise the seconds drift would push nightsBetween() to 2.
- */
+/** Round a plain datetime ms value up to the next 15-minute slot. */
+function roundMsUpToQuarterHour(ms) {
+  const quarter = 15 * 60 * 1000;
+  return Math.ceil(ms / quarter) * quarter;
+}
+
+/** Default check-in datetime = current IST time, rounded up to next 15-min slot. */
 export function defaultCheckinDatetime() {
-  return toDateTimeLocalInput(roundUpToQuarterHour(new Date()));
+  const p = intlParts(new Date());
+  const ms = plainPartsToMs({ ...p, second: 0 });
+  return msToDateTimeLocal(roundMsUpToQuarterHour(ms));
 }
 
-/**
- * Default expected checkout = defaultCheckinDatetime() + 24 hours.
- * Both helpers share the same rounded baseline so the duration is exactly
- * one night (24h) regardless of when in the hour the operator opens the modal.
- */
+/** Default expected checkout = current IST check-in baseline + 24 hours. */
 export function defaultExpectedCheckout() {
-  const d = roundUpToQuarterHour(new Date());
-  d.setDate(d.getDate() + 1);
-  return toDateTimeLocalInput(d);
+  return addMillisecondsToDateTimeLocal(defaultCheckinDatetime(), 24 * 60 * 60 * 1000);
 }
 
-/** Compute hours/nights between two ISO strings (or Date objects). */
+/** Compute hours/nights between two plain IST datetime strings (or Date objects). */
 export function hoursBetween(from, to) {
-  const f = from instanceof Date ? from : new Date(from);
-  const t = to instanceof Date ? to : new Date(to);
-  if (isNaN(f.getTime()) || isNaN(t.getTime())) return 0;
+  const f = plainValueToMs(from);
+  const t = plainValueToMs(to);
+  if (Number.isNaN(f) || Number.isNaN(t)) return 0;
   return Math.max(0, (t - f) / 3600000);
 }
 

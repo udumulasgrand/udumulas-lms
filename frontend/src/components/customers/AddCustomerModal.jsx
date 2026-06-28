@@ -77,20 +77,20 @@ export default function AddCustomerModal({ onClose, onSuccess }) {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[80] p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-        <div className="bg-navy p-6 text-white flex justify-between items-center">
+    <div className="modal-backdrop">
+      <div className="modal-box modal-box-lg">
+        <div className="modal-header bg-navy text-white">
           <div>
             <h3 className="text-xl font-bold font-playfair text-gold">Register New Guest</h3>
             <p className="text-xs opacity-60 mt-1">Create a permanent customer record</p>
           </div>
-          <button onClick={onClose} className="hover:bg-white/10 p-2 rounded-full transition-colors">
+          <button onClick={onClose} className="modal-close-btn">
             <X size={20} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-8 space-y-5 max-h-[75vh] overflow-y-auto custom-scrollbar">
-          <div className="grid grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="modal-body space-y-5 custom-scrollbar">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">First Name *</label>
               <div className="relative mt-1">
@@ -243,7 +243,7 @@ export default function AddCustomerModal({ onClose, onSuccess }) {
             <label htmlFor="is_vip" className="text-sm text-gray-700 font-medium cursor-pointer">Mark as VIP Guest ⭐</label>
           </div>
 
-          <div className="flex gap-3 pt-4">
+          <div className="flex flex-col sm:flex-row gap-3 pt-4">
             <button
               type="button"
               onClick={onClose}

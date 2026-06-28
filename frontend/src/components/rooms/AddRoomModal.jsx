@@ -43,14 +43,14 @@ export default function AddRoomModal({ onClose, onSuccess }) {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-        <div className="flex justify-between items-center mb-6">
+    <div className="modal-backdrop">
+      <div className="modal-box modal-box-md">
+        <div className="modal-header">
           <h2 className="text-xl font-bold text-navy font-display">Add New Room</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">✕</button>
+          <button onClick={onClose} className="modal-close-btn-light">✕</button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="modal-body space-y-4">
           <div>
             <label className="text-xs font-semibold text-gray-500 uppercase">Room Number *</label>
             <input
@@ -147,7 +147,7 @@ export default function AddRoomModal({ onClose, onSuccess }) {
             ></textarea>
           </div>
 
-          <div className="flex gap-3 mt-6">
+          <div className="flex flex-col sm:flex-row gap-3 mt-6">
             <button
               type="button"
               onClick={onClose}

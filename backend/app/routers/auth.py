@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timedelta
-import os, json, random
+import os, json, random, ipaddress
 
 from ..database import get_db
 from ..models import User, LoginAttempt, Setting
@@ -24,6 +24,108 @@ def _get_setting(db: Session, key: str, default: str = "") -> str:
     s = db.query(Setting).filter(Setting.setting_key == key).first()
     return s.setting_value if (s and s.setting_value) else default
 
+
+def _client_ip(request: Request) -> str:
+    """Resolve the real client IP when app is behind nginx / load balancer."""
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    real_ip = request.headers.get("x-real-ip")
+    if real_ip:
+        return real_ip.strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _truthy(value: str, default: bool = False) -> bool:
+    if value is None or value == "":
+        return default
+    return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _trusted_networks(db: Session) -> List[str]:
+    raw = _get_setting(db, "lodge_network_cidrs", os.getenv("LODGE_NETWORK_CIDRS", ""))
+    # Accept comma-separated, newline-separated, or space-separated entries.
+    chunks = raw.replace("\n", ",").replace(" ", ",").split(",")
+    return [c.strip() for c in chunks if c.strip()]
+
+
+def _is_trusted_ip(ip: str, networks: List[str]) -> bool:
+    if not networks:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    for net in networks:
+        try:
+            if "/" in net:
+                if addr in ipaddress.ip_network(net, strict=False):
+                    return True
+            elif addr == ipaddress.ip_address(net):
+                return True
+        except ValueError:
+            # Ignore malformed admin-entered entries instead of breaking login.
+            continue
+    return False
+
+
+def _remote_staff_decision(user: User, db: Session, client_ip: str) -> dict:
+    """Return whether this login is from lodge/trusted network and what policy applies.
+
+    staff_remote_access_mode values:
+      - otp   : staff outside lodge must complete PIN/SMS/admin OTP (default)
+      - block : staff outside lodge cannot sign in
+      - allow : do not add network-based restrictions
+    """
+    networks = _trusted_networks(db)
+    inside = _is_trusted_ip(client_ip, networks)
+    mode = (_get_setting(db, "staff_remote_access_mode", os.getenv("STAFF_REMOTE_ACCESS_MODE", "otp")) or "otp").lower().strip()
+    if mode not in {"otp", "block", "allow"}:
+        mode = "otp"
+    staff = getattr(user.role, "value", user.role) == "staff"
+    outside = bool(staff and networks and not inside)
+    return {"staff": staff, "inside_lodge_network": inside, "outside_lodge_network": outside, "mode": mode, "networks": networks}
+
+
+def _max_login_attempts(db: Session) -> int:
+    raw = _get_setting(db, "max_login_attempts", str(MAX_ATTEMPTS))
+    try:
+        return max(3, min(20, int(raw)))
+    except (TypeError, ValueError):
+        return MAX_ATTEMPTS
+
+
+def _lockout_minutes(db: Session) -> int:
+    raw = _get_setting(db, "lockout_duration_minutes", str(LOCKOUT_MINUTES))
+    try:
+        return max(5, min(240, int(raw)))
+    except (TypeError, ValueError):
+        return LOCKOUT_MINUTES
+
+
+
+
+def _token_expiry_hours(user: User, db: Session) -> int:
+    """Admin-configurable JWT/session lifetime.
+
+    Staff defaults to 12 hours as requested for static/PIN logins; admins also
+    default to 12h but can be tuned separately in Settings → Security. Values
+    are clamped so an accidental huge number cannot create never-expiring
+    sessions.
+    """
+    key = "admin_token_expiry_hours" if is_admin_user(user) else "staff_token_expiry_hours"
+    raw = _get_setting(db, key, "12")
+    try:
+        return max(1, min(72, int(raw)))
+    except (TypeError, ValueError):
+        return 12
+
+
+def _issue_token(user: User, db: Session) -> str:
+    return create_access_token(
+        {"sub": str(user.user_id), "role": user.role},
+        expires_delta=timedelta(hours=_token_expiry_hours(user, db)),
+    )
 
 def _user_public(user: User, db: Optional[Session] = None) -> dict:
     return {
@@ -89,6 +191,11 @@ class ResetPasswordRequest(BaseModel):
     new_password: str
 
 
+def _validate_password(password: str):
+    if len(password or "") < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+
+
 def _validate_pin(pin: Optional[str]):
     if not pin or not pin.isdigit() or not (4 <= len(pin) <= 8):
         raise HTTPException(status_code=400,
@@ -100,7 +207,7 @@ def _validate_pin(pin: Optional[str]):
 # ════════════════════════════════════════════════════════════════════
 @router.post("/login")
 def login(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
-    ip = request.client.host if request.client else "unknown"
+    ip = _client_ip(request)
 
     attempt = LoginAttempt(username=body.username, ip_address=ip)
     db.add(attempt)
@@ -117,8 +224,8 @@ def login(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
     if not user or not verify_password(body.password, user.password_hash):
         if user:
             user.failed_attempts = (user.failed_attempts or 0) + 1
-            if user.failed_attempts >= MAX_ATTEMPTS:
-                user.locked_until = datetime.utcnow() + timedelta(minutes=LOCKOUT_MINUTES)
+            if user.failed_attempts >= _max_login_attempts(db):
+                user.locked_until = datetime.utcnow() + timedelta(minutes=_lockout_minutes(db))
                 user.failed_attempts = 0
         attempt.success = False
         db.commit()
@@ -130,7 +237,17 @@ def login(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="Account is inactive")
 
+    remote = _remote_staff_decision(user, db, ip)
+    if remote["outside_lodge_network"] and remote["mode"] == "block":
+        attempt.success = False
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Staff login is blocked outside the configured lodge network. Ask an admin to approve remote access.",
+        )
+
     otp_mode = (getattr(user, "otp_mode", "none") or "none").lower()
+    remote_forced_sms = remote["outside_lodge_network"] and remote["mode"] == "otp" and otp_mode == "none"
 
     # ── Second factor required? ──
     if otp_mode == "pin":
@@ -140,17 +257,26 @@ def login(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
             "requires_2fa": True,
             "otp_mode": "pin",
             "username": user.username,
+            "remote_access": remote["outside_lodge_network"],
             "message": "Enter your PIN to complete sign-in.",
         }
 
-    if otp_mode == "sms":
+    if otp_mode == "sms" or remote_forced_sms:
+        admin_phone = _get_setting(db, "admin_phone", "") or (user.phone or "")
+        if not admin_phone and remote_forced_sms:
+            attempt.success = False
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Remote staff login requires either a staff PIN or an Admin Phone in Settings → Alerts/System.",
+            )
+
         code = f"{random.randint(0, 999999):06d}"
         user.otp_code = code
         user.otp_expires_at = datetime.utcnow() + timedelta(minutes=OTP_TTL_MINUTES)
         attempt.success = True
         db.commit()
 
-        admin_phone = _get_setting(db, "admin_phone", "") or (user.phone or "")
         sms_status = "no_phone"
         if admin_phone:
             try:
@@ -167,6 +293,7 @@ def login(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
             "otp_mode": "sms",
             "username": user.username,
             "sms_status": sms_status,
+            "remote_access": remote["outside_lodge_network"],
             "message": "A login code was sent to the admin phone. Ask the admin for it.",
         }
 
@@ -177,8 +304,8 @@ def login(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
     attempt.success = True
     db.commit()
 
-    token = create_access_token({"sub": str(user.user_id), "role": user.role})
-    return {"token": token, "user": _user_public(user, db)}
+    token = _issue_token(user, db)
+    return {"token": token, "expires_in_hours": _token_expiry_hours(user, db), "user": _user_public(user, db)}
 
 
 @router.post("/verify-otp")
@@ -192,6 +319,10 @@ def verify_otp(request: Request, body: OtpVerifyRequest, db: Session = Depends(g
         raise HTTPException(status_code=429, detail="Account locked. Try again later.")
 
     otp_mode = (getattr(user, "otp_mode", "none") or "none").lower()
+    # Network-forced remote staff OTP stores a transient SMS code even when the
+    # user's configured otp_mode is "none". Treat that pending code as SMS here.
+    if otp_mode == "none" and user.otp_code and user.otp_expires_at and user.otp_expires_at > datetime.utcnow():
+        otp_mode = "sms"
     code = (body.code or "").strip()
     ok = False
 
@@ -206,8 +337,8 @@ def verify_otp(request: Request, body: OtpVerifyRequest, db: Session = Depends(g
 
     if not ok:
         user.failed_attempts = (user.failed_attempts or 0) + 1
-        if user.failed_attempts >= MAX_ATTEMPTS:
-            user.locked_until = datetime.utcnow() + timedelta(minutes=LOCKOUT_MINUTES)
+        if user.failed_attempts >= _max_login_attempts(db):
+            user.locked_until = datetime.utcnow() + timedelta(minutes=_lockout_minutes(db))
             user.failed_attempts = 0
         db.commit()
         raise HTTPException(status_code=401, detail="Incorrect code or PIN.")
@@ -219,8 +350,8 @@ def verify_otp(request: Request, body: OtpVerifyRequest, db: Session = Depends(g
     user.last_login = datetime.utcnow()
     db.commit()
 
-    token = create_access_token({"sub": str(user.user_id), "role": user.role})
-    return {"token": token, "user": _user_public(user, db)}
+    token = _issue_token(user, db)
+    return {"token": token, "expires_in_hours": _token_expiry_hours(user, db), "user": _user_public(user, db)}
 
 
 @router.post("/logout")
@@ -242,13 +373,39 @@ def permissions_catalog(current_user: User = Depends(get_current_user)):
     }
 
 
+@router.get("/security-status")
+def security_status(request: Request, current_user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    ip = _client_ip(request)
+    networks = _trusted_networks(db)
+    attempts = (db.query(LoginAttempt)
+                  .order_by(LoginAttempt.attempted_at.desc())
+                  .limit(12)
+                  .all())
+    return {
+        "client_ip": ip,
+        "lodge_network_cidrs": networks,
+        "inside_lodge_network": _is_trusted_ip(ip, networks),
+        "staff_remote_access_mode": _get_setting(db, "staff_remote_access_mode", "otp"),
+        "staff_token_expiry_hours": _get_setting(db, "staff_token_expiry_hours", "12"),
+        "admin_token_expiry_hours": _get_setting(db, "admin_token_expiry_hours", "12"),
+        "remote_2fa_default": "Outside-lodge staff sign-ins require PIN/SMS/Admin OTP unless mode is allow or block.",
+        "recent_attempts": [
+            {
+                "username": a.username,
+                "ip_address": a.ip_address,
+                "success": bool(a.success),
+                "attempted_at": a.attempted_at,
+            } for a in attempts
+        ],
+    }
+
+
 @router.put("/change-password")
 def change_password(body: ChangePasswordRequest, current_user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
     if not verify_password(body.old_password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
-    if len(body.new_password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    _validate_password(body.new_password)
 
     user = db.query(User).filter(User.user_id == current_user.user_id).first()
     user.password_hash = get_password_hash(body.new_password)
@@ -271,8 +428,7 @@ def create_user(body: CreateUserRequest, current_user: User = Depends(require_ad
     existing = db.query(User).filter(User.username == body.username.lower()).first()
     if existing:
         raise HTTPException(status_code=400, detail="Username already exists")
-    if len(body.password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    _validate_password(body.password)
 
     role = body.role if body.role in ("staff", "admin") else "staff"
     otp_mode = body.otp_mode if body.otp_mode in ("none", "sms", "pin") else "none"
@@ -359,8 +515,7 @@ def reset_password(user_id: int, body: ResetPasswordRequest,
     user = db.query(User).filter(User.user_id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if len(body.new_password) < 6:
-        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    _validate_password(body.new_password)
     user.password_hash = get_password_hash(body.new_password)
     user.failed_attempts = 0
     user.locked_until = None

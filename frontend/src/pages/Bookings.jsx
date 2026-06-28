@@ -115,8 +115,8 @@ export default function Bookings() {
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button onClick={() => setShowCreateModal(true)} className="flex-1 sm:flex-none px-4 py-2.5 bg-navy text-white rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-navy-dark transition-all shadow-lg shadow-navy/20 text-sm">
+        <div className="responsive-actions w-full sm:w-auto">
+          <button onClick={() => { setSelected(null); setEditBooking(null); setShowCreateModal(true); }} className="flex-1 sm:flex-none px-4 py-2.5 bg-navy text-white rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-navy-dark transition-all shadow-lg shadow-navy/20 text-sm">
             <Calendar size={16} /> New Booking
           </button>
           <button onClick={load} className="p-2.5 border border-gray-200 rounded-xl text-gray-500 hover:bg-gray-50 transition-colors">
@@ -127,8 +127,8 @@ export default function Bookings() {
 
       {/* Filters */}
       <div className="card py-4">
-        <div className="flex flex-wrap gap-3 items-center">
-          <div className="flex-1 min-w-[200px]">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+          <div className="min-w-0">
             <GuestSearchInput
               value={filters.search}
               onChange={v => setFilters({ ...filters, search: v })}
@@ -136,7 +136,7 @@ export default function Bookings() {
               placeholder="Search ref, guest name, phone..."
             />
           </div>
-          <select className="input-field" value={filters.status}
+          <select className="input-field w-full" value={filters.status}
                   onChange={e => { setFilters({ ...filters, status: e.target.value }); setPage(1) }}>
             <option value="">All statuses</option>
             <option value="pending">Pending</option>
@@ -146,7 +146,7 @@ export default function Bookings() {
             <option value="cancelled">Cancelled</option>
             <option value="no_show">No Show</option>
           </select>
-          <select className="input-field" value={filters.source}
+          <select className="input-field w-full" value={filters.source}
                   onChange={e => { setFilters({ ...filters, source: e.target.value }); setPage(1) }}>
             <option value="">All sources</option>
             <option value="walk_in">Walk-in</option>
@@ -179,7 +179,7 @@ export default function Bookings() {
                     {b.status.toUpperCase()}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-xs mb-3">
+                <div className="grid grid-cols-1 xs:grid-cols-2 gap-2 text-xs mb-3">
                   <div>
                     <p className="text-gray-400">Stay</p>
                     <p className="font-medium">{b.checkin_date} ({b.nights}n)</p>
@@ -288,15 +288,15 @@ export default function Bookings() {
       {/* Detail modal */}
       {selected && (
         <div className="modal-backdrop" onClick={() => setSelected(null)}>
-          <div className="modal-box" onClick={e => e.stopPropagation()}>
-            <div className="p-6 border-b flex items-center justify-between">
+          <div className="modal-box modal-box-lg" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
               <div>
                 <h3 className="text-xl font-display font-bold text-navy">{selected.guest_name}</h3>
                 <p className="text-xs text-gray-500 font-mono">{selected.booking_ref}</p>
               </div>
-              <button onClick={() => setSelected(null)} className="text-gray-400 hover:text-navy"><X size={20} /></button>
+              <button onClick={() => setSelected(null)} className="modal-close-btn-light"><X size={20} /></button>
             </div>
-            <div className="p-6 space-y-4 text-sm">
+            <div className="modal-body space-y-4 text-sm">
               <Field label="Status">
                 <span className={`text-xs px-2 py-1 rounded-full font-semibold ${STATUS_COLORS[selected.status] || ''}`}>
                   {selected.status}
@@ -341,7 +341,7 @@ export default function Bookings() {
                 </Field>
               )}
             </div>
-            <div className="p-6 border-t flex flex-wrap justify-end gap-3">
+            <div className="modal-footer justify-end flex-wrap">
               {/* Convert to Check-in — for confirmed/pending bookings not yet checked in. */}
               {['pending', 'confirmed'].includes(selected.status) && (
                 <button

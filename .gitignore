@@ -24,6 +24,7 @@ ec2_key
 *.sqlite
 backend/uploads/
 backend/logs/
+logs/
 backend/backups/
 *.db-shm
 *.db-wal

@@ -21,6 +21,7 @@ const ROOM_TYPE_ICONS = {
 
 export default function Rooms() {
   const [rooms, setRooms] = useState([])
+  const [allRooms, setAllRooms] = useState([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
@@ -45,8 +46,12 @@ export default function Rooms() {
       if (activeType !== 'all') params.type = activeType
       if (floorFilter !== 'all') params.floor = floorFilter
       
-      const res = await roomsAPI.list(params)
-      setRooms(res.data)
+      const [res, allRes] = await Promise.all([
+        roomsAPI.list(params),
+        roomsAPI.list({}),
+      ])
+      setRooms(res.data || [])
+      setAllRooms(allRes.data || [])
       
       // Update state to match URL
       if (urlFilter) setFilter(urlFilter)
@@ -62,12 +67,26 @@ export default function Rooms() {
     fetchRooms()
   }, [fetchRooms])
 
-  // Refetch when the AI agent mutates room/check-in state.
+  // Refetch when any room/check-in write succeeds in another modal/tab.
   useEffect(() => {
-    const onAgentChange = () => fetchRooms()
-    window.addEventListener('lms:agent:data_changed', onAgentChange)
-    return () => window.removeEventListener('lms:agent:data_changed', onAgentChange)
+    const onDataChange = () => fetchRooms()
+    window.addEventListener('lms:data_changed', onDataChange)
+    window.addEventListener('lms:agent:data_changed', onDataChange)
+    return () => {
+      window.removeEventListener('lms:data_changed', onDataChange)
+      window.removeEventListener('lms:agent:data_changed', onDataChange)
+    }
   }, [fetchRooms])
+
+  // Support Dashboard deep links like /rooms?room=12 by opening the room detail.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const roomId = params.get('room')
+    if (!roomId) return
+    roomsAPI.get(roomId)
+      .then(res => setDetailModal(res.data))
+      .catch(() => toast.error('Room not found'))
+  }, [location.search])
 
   const handleRoomClick = (room) => {
     setDetailModal(room)
@@ -75,7 +94,8 @@ export default function Rooms() {
 
   const floors = [...new Set(rooms.map(r => r.floor))].sort()
 
-  const statCounts = rooms.reduce((acc, r) => {
+  const statSource = allRooms.length ? allRooms : rooms
+  const statCounts = statSource.reduce((acc, r) => {
     acc[r.status] = (acc[r.status] || 0) + 1
     return acc
   }, {})
@@ -87,10 +107,10 @@ export default function Rooms() {
         <div>
           <h1 className="text-xl sm:text-2xl font-display font-bold text-navy">Room Management</h1>
           <p className="text-xs sm:text-sm text-gray-500">
-            {rooms.length} rooms · {statCounts.available || 0} available · {statCounts.occupied || 0} occupied
+            {statSource.length} rooms · {statCounts.available || 0} available · {statCounts.occupied || 0} occupied · {statCounts.blocked || 0} blocked · {statCounts.maintenance || 0} maintenance
           </p>
         </div>
-        <div className="flex gap-2 w-full sm:w-auto">
+        <div className="responsive-actions w-full sm:w-auto">
           <button onClick={() => setShowAddModal(true)} className="flex items-center justify-center gap-2 px-4 py-2 bg-gold text-white rounded-xl text-sm hover:bg-opacity-90 transition-colors flex-1 sm:flex-none">
             + Add Room
           </button>
@@ -116,7 +136,7 @@ export default function Rooms() {
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             <Filter size={14} className="text-gray-400 flex-shrink-0" />
             <div className="flex gap-2">
-              {['all', 'available', 'occupied', 'checkout_due', 'maintenance'].map(f => (
+              {['all', 'available', 'occupied', 'checkout_due', 'maintenance', 'blocked'].map(f => (
                 <button key={f} onClick={() => setFilter(f)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
                     filter === f ? 'bg-navy text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
@@ -160,7 +180,7 @@ export default function Rooms() {
                   Floor {floor}
                   <span className="text-gray-400 text-sm font-body font-normal">({floorRooms.length} rooms)</span>
                 </h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3">
+                <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3">
                   {floorRooms.map(room => {
                     const cfg = STATUS_CONFIG[room.status] || STATUS_CONFIG.available
                     return (

@@ -3,10 +3,24 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    min-width: 320px;
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     font-family: 'DM Sans', sans-serif;
     background-color: #FDF8EE;
     color: #1B2A4A;
+    overflow-x: hidden;
+  }
+  #root {
+    min-height: 100dvh;
+  }
+  img, video, canvas, svg {
+    max-width: 100%;
+  }
+  input, select, textarea, button {
+    max-width: 100%;
   }
   h1, h2, h3 {
     font-family: 'Playfair Display', serif;
@@ -81,10 +95,84 @@
   scrollbar-width: none;
 }
 
-/* Modal backdrop */
-.modal-backdrop { @apply fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4; }
-.modal-box { @apply bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto; }
+.safe-wrap {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 
+.responsive-toolbar {
+  @apply flex flex-col sm:flex-row sm:items-center gap-3;
+}
+.responsive-actions {
+  @apply flex flex-col xs:flex-row gap-2 xs:items-center;
+}
+.responsive-actions > button,
+.responsive-actions > a {
+  @apply w-full xs:w-auto justify-center;
+}
+.responsive-form-grid {
+  @apply grid grid-cols-1 sm:grid-cols-2 gap-4;
+}
+.responsive-three-grid {
+  @apply grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4;
+}
+.responsive-kpi-grid {
+  @apply grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4;
+}
+.chart-panel {
+  @apply min-w-0 overflow-hidden;
+}
+.chart-panel svg {
+  max-width: 100%;
+}
+
+/* Premium modal/dialog system
+   Keeps popups from overlapping incorrectly, works on mobile/tablet/desktop,
+   and gives every sub-window a consistent lodge-premium look. */
+.modal-backdrop {
+  @apply fixed inset-0 bg-slate-950/70 backdrop-blur-md z-[100] flex items-start sm:items-center justify-center overflow-y-auto overscroll-contain;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+}
+.modal-backdrop.nested, .modal-backdrop-confirm { @apply z-[120]; }
+.modal-box {
+  @apply bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full overflow-hidden flex flex-col border border-white/60 animate-modal-pop min-w-0;
+  width: min(100%, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  box-shadow: 0 28px 90px rgba(2, 6, 23, 0.34), 0 10px 30px rgba(201, 168, 76, 0.10);
+}
+.modal-box-sm { max-width: min(100%, 24rem); }
+.modal-box-md { max-width: min(100%, 36rem); }
+.modal-box-lg { max-width: min(100%, 64rem); }
+.modal-box-xl { max-width: min(100%, 80rem); }
+.modal-header { @apply flex items-start justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 border-b border-white/10 shrink-0 min-w-0; }
+.modal-header > div { @apply min-w-0; }
+.modal-body { @apply flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-7 sm:py-6 min-w-0; }
+.modal-footer { @apply shrink-0 px-4 py-4 sm:px-7 bg-white/95 backdrop-blur border-t border-slate-100 flex flex-col sm:flex-row gap-3; }
+.modal-footer > button, .modal-footer > a { @apply w-full sm:w-auto justify-center; }
+.modal-close-btn { @apply inline-flex items-center justify-center rounded-full p-2 transition-colors hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-gold/70 shrink-0; }
+.modal-close-btn-light { @apply inline-flex items-center justify-center rounded-full p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-navy focus:outline-none focus:ring-2 focus:ring-gold/70 shrink-0; }
+@keyframes modal-pop {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-modal-pop { animation: modal-pop 0.22s cubic-bezier(.2,.8,.2,1) both; }
+
+@media (max-width: 479px) {
+  .modal-backdrop { align-items: flex-start; padding: 0.5rem; }
+  .modal-box {
+    width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1rem);
+    border-radius: 1rem;
+  }
+  .modal-header { padding: 0.875rem 1rem; }
+  .modal-header h1, .modal-header h2, .modal-header h3 { font-size: 1.05rem; line-height: 1.35; }
+  .modal-body { padding: 1rem; }
+  .modal-footer { padding: 0.875rem 1rem; }
+  .card, .kpi-card { padding: 1rem; }
+  .btn-primary, .btn-gold, .btn-outline, .btn-danger { white-space: normal; text-align: center; }
+  .input-field, .inp { min-width: 0; }
+  .data-table th, .data-table td { padding-left: 0.75rem; padding-right: 0.75rem; }
+}
 /* Print styles */
 @media print {
   .no-print { display: none !important; }
@@ -116,4 +204,78 @@
 }
 .animate-fade-in {
   animation: fade-in 0.18s ease-out;
+}
+
+/* ────────────────────────────────────────────────────────────────
+   Premium lodge UI polish: calm, professional motion for owner/staff use
+   ──────────────────────────────────────────────────────────────── */
+.premium-app-bg {
+  background:
+    radial-gradient(circle at 12% 10%, rgba(201, 168, 76, 0.16), transparent 26%),
+    radial-gradient(circle at 82% 0%, rgba(27, 42, 74, 0.10), transparent 24%),
+    linear-gradient(135deg, #fffaf0 0%, #f8fafc 48%, #fdf8ee 100%);
+}
+
+.sidebar-premium {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0)),
+    radial-gradient(circle at 20% 0%, rgba(201,168,76,0.25), transparent 32%),
+    #1B2A4A;
+}
+
+.shadow-gold { box-shadow: 0 10px 28px rgba(201, 168, 76, 0.28); }
+
+.page-enter { animation: fade-up 0.28s ease-out both; }
+.animate-menu-drop { animation: menu-drop 0.18s ease-out both; transform-origin: top; }
+.animate-fade-in { animation: fade-in 0.2s ease-out both; }
+.animate-scale-in { animation: scale-in 0.2s ease-out both; }
+.animate-fade-up { animation: fade-up 0.32s ease-out both; }
+
+.premium-card {
+  @apply bg-white/90 rounded-2xl shadow-sm border border-white/70 backdrop-blur-xl;
+  box-shadow: 0 10px 30px rgba(27, 42, 74, 0.06);
+}
+
+.lux-hover {
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+.lux-hover:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 38px rgba(27, 42, 74, 0.12);
+}
+
+.gold-sheen { position: relative; overflow: hidden; }
+.gold-sheen::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 80%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent);
+  transform: skewX(-18deg);
+  transition: left 0.7s ease;
+}
+.gold-sheen:hover::after { left: 125%; }
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes menu-drop {
+  from { opacity: 0; transform: scaleY(0.96) translateY(-4px); }
+  to   { opacity: 1; transform: scaleY(1) translateY(0); }
+}
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.97); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

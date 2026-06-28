@@ -29,15 +29,17 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, and_, or_
 from pydantic import BaseModel, EmailStr, Field, validator
 from typing import Optional, List
-from datetime import datetime, date, timedelta
+from datetime import date
 from decimal import Decimal
 import re, uuid
 
 from ..database import get_db
 from ..models import (Agency, AgencyApiCall, Booking, BookingStatus, BookingSource,
-                      Customer, Room, RoomType, RoomStatus, IDType, Setting)
+                      Customer, Room, RoomType, RoomStatus, IDType, Setting,
+                      Checkin, CheckinStatus)
 from ..partner_auth import get_agency, log_agency_response
 from ..services.audit_service import log_audit
+from ..timezone import now_ist, today_ist
 from ..services.webhook_service import queue_webhook
 
 router = APIRouter(prefix="/api/partner/v1", tags=["partner-api"])
@@ -69,14 +71,20 @@ def _apply_markup(base: float, markup_pct: float) -> float:
 
 def _rooms_available_for_dates(db: Session, room_type: str,
                                checkin_dt: date, checkout_dt: date) -> List[Room]:
-    """Return rooms of given type with NO conflicting confirmed booking in the window."""
+    """Return rooms of given type with no booking/check-in conflict.
+
+    Operational rule: partner availability must also respect rooms that staff
+    marked Maintenance/Blocked, and current walk-in check-ins that may not have
+    an agency Booking row.
+    """
     rooms = (db.query(Room)
              .filter(Room.room_type == room_type, Room.is_active == True)
              .all())
     if not rooms:
         return []
 
-    # A booking conflicts if its date range overlaps requested range AND status is not cancelled/no_show/completed
+    # A booking conflicts if its date range overlaps requested range AND status
+    # is still operationally active.
     busy_room_ids = {
         r[0] for r in db.query(Booking.room_id).filter(
             Booking.room_id.isnot(None),
@@ -85,11 +93,30 @@ def _rooms_available_for_dates(db: Session, room_type: str,
             Booking.checkout_date > checkin_dt,
         ).all() if r[0] is not None
     }
-    return [r for r in rooms if r.room_id not in busy_room_ids and r.status != RoomStatus.maintenance]
+
+    # Walk-in/active check-ins are another source of occupancy and must block
+    # availability when their stay overlaps the requested date window.
+    busy_room_ids.update({
+        r[0] for r in db.query(Checkin.room_id).filter(
+            Checkin.room_id.isnot(None),
+            Checkin.status == CheckinStatus.active,
+            func.date(Checkin.checkin_datetime) < checkout_dt.isoformat(),
+            or_(
+                Checkin.expected_checkout.is_(None),
+                func.date(Checkin.expected_checkout) > checkin_dt.isoformat(),
+            ),
+        ).all() if r[0] is not None
+    })
+
+    closed_statuses = {RoomStatus.maintenance, RoomStatus.blocked}
+    return [
+        r for r in rooms
+        if r.room_id not in busy_room_ids and r.status not in closed_statuses
+    ]
 
 
 def _next_booking_ref(db: Session) -> str:
-    today = datetime.utcnow()
+    today = now_ist()
     prefix = f"UDM-{today.strftime('%Y%m')}-"
     last = (db.query(Booking)
             .filter(Booking.booking_ref.like(prefix + "%"))
@@ -222,7 +249,7 @@ def check_availability(request: Request,
         log_agency_response(request, db, 400, "checkout_date <= checkin_date")
         raise HTTPException(status_code=400, detail="checkout_date must be after checkin_date")
 
-    if (checkin_date - date.today()).days > agency.max_advance_days:
+    if (checkin_date - today_ist()).days > agency.max_advance_days:
         log_agency_response(request, db, 400, "Beyond max_advance_days")
         raise HTTPException(status_code=400,
                             detail=f"Bookings allowed up to {agency.max_advance_days} days in advance")
@@ -286,10 +313,10 @@ def create_booking(body: CreateBookingRequest, request: Request,
                             detail=f"Your account is not allowed to book {body.room_type}")
 
     # Date sanity
-    if body.checkin_date < date.today():
+    if body.checkin_date < today_ist():
         log_agency_response(request, db, 400, "checkin_date in past")
         raise HTTPException(status_code=400, detail="checkin_date cannot be in the past")
-    if (body.checkin_date - date.today()).days > agency.max_advance_days:
+    if (body.checkin_date - today_ist()).days > agency.max_advance_days:
         log_agency_response(request, db, 400, "Beyond max_advance_days")
         raise HTTPException(status_code=400,
                             detail=f"Cannot book more than {agency.max_advance_days} days in advance")
@@ -306,7 +333,7 @@ def create_booking(body: CreateBookingRequest, request: Request,
     # Daily limit?
     if agency.daily_booking_limit and agency.daily_booking_limit > 0:
         from sqlalchemy import cast, Date as SqlDate
-        today = datetime.utcnow().date()
+        today = today_ist()
         today_count = (db.query(Booking)
                        .filter(Booking.agency_id == agency.agency_id,
                                cast(Booking.created_at, SqlDate) == today)
@@ -455,7 +482,7 @@ def cancel_partner_booking(booking_ref: str, body: CancelBookingRequest,
                             detail=f"Cannot cancel a booking in status: {b.status.value}")
 
     b.status = BookingStatus.cancelled
-    b.cancelled_at = datetime.utcnow()
+    b.cancelled_at = now_ist()
     b.cancellation_reason = body.reason
     db.commit()
     db.refresh(b)

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
-import { Download, TrendingUp, TrendingDown, Users, BedDouble, IndianRupee, Calendar, RefreshCw } from "lucide-react";
+import { Download, TrendingUp, TrendingDown, Users, BedDouble, IndianRupee, Calendar, RefreshCw, ShieldCheck, AlertTriangle, CreditCard } from "lucide-react";
 import { api } from "../services/api";
 import { toast } from "react-toastify";
 
@@ -16,12 +16,14 @@ export default function Reports() {
   const [occupancyData, setOccupancyData] = useState([]);
   const [revenueData, setRevenueData] = useState([]);
   const [roomTypeData, setRoomTypeData] = useState([]);
+  const [operations, setOperations] = useState(null);
+  const [paymentAnalytics, setPaymentAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
 
   const periodRanges = {
-    // Daily = today only (single day report for day-wise lodge tracking).
-    daily: () => {
+    // Today = current India business-day report for day-wise lodge tracking.
+    today: () => {
       const today = new Date().toISOString().slice(0, 10);
       return { from: today, to: today };
     },
@@ -47,6 +49,17 @@ export default function Reports() {
       const from = new Date(to.getFullYear(), 0, 1);
       return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
     },
+    last_year: () => {
+      const now = new Date();
+      const from = new Date(now.getFullYear() - 1, 0, 1);
+      const to = new Date(now.getFullYear() - 1, 11, 31);
+      return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
+    },
+    last_years: () => {
+      const to = new Date();
+      const from = new Date(to.getFullYear() - 4, 0, 1);
+      return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
+    },
   };
 
   const handlePeriodChange = (p) => {
@@ -60,16 +73,21 @@ export default function Reports() {
     setLoading(true);
     try {
       const params = new URLSearchParams(dateRange);
-      const [summaryData, occupancy, revenue, roomTypes] = await Promise.all([
+      const paymentParams = new URLSearchParams({ ...dateRange, period: period === "daily" ? "today" : period });
+      const [summaryData, occupancy, revenue, roomTypes, ops, payments] = await Promise.all([
         api.get(`/reports/summary?${params}`),
         api.get(`/reports/occupancy?${params}`),
         api.get(`/reports/revenue?${params}`),
         api.get(`/reports/room-types?${params}`),
+        api.get(`/reports/operations?${params}`),
+        api.get(`/reports/payment-methods?${paymentParams}`),
       ]);
       setSummary(summaryData);
       setOccupancyData(occupancy);
       setRevenueData(revenue);
       setRoomTypeData(roomTypes);
+      setOperations(ops);
+      setPaymentAnalytics(payments);
     } catch {
       toast.error("Failed to load reports");
     } finally {
@@ -77,7 +95,7 @@ export default function Reports() {
     }
   };
 
-  useEffect(() => { fetchReports(); }, [dateRange]);
+  useEffect(() => { fetchReports(); }, [dateRange, period]);
 
   const handleExport = async (type, reportType = "revenue") => {
     setExporting(true);
@@ -123,6 +141,15 @@ export default function Reports() {
   const formatCurrency = (v) =>
     v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : v >= 1000 ? `₹${(v / 1000).toFixed(1)}K` : `₹${v}`;
 
+  const moneyTooltip = (v, name) => [`₹${Number(v || 0).toLocaleString("en-IN")}`, String(name || "").replace("_", " ").toUpperCase()];
+  const paymentMethods = paymentAnalytics?.by_method || operations?.payment_mix || [];
+  const paymentTrend = paymentAnalytics?.trend || [];
+  const paymentBars = ["cash", "phonepe", "gpay", "paytm", "upi", "card", "bank_transfer", "online"];
+  const paymentColors = {
+    cash: "#1B2A4A", phonepe: "#2E7D32", gpay: "#43A047", paytm: "#0288D1",
+    upi: "#7B1FA2", card: "#C9A84C", bank_transfer: "#E65100", online: "#607D8B",
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -154,6 +181,13 @@ export default function Reports() {
           >
             <Download size={14} /> PDF Report
           </button>
+          <button
+            onClick={() => handleExport("excel", "payments")}
+            disabled={exporting}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 sm:px-4 py-2 border border-green-200 rounded-xl text-xs sm:text-sm text-green-700 hover:bg-green-50 transition-colors disabled:opacity-60"
+          >
+            <Download size={14} /> Payment Excel
+          </button>
         </div>
       </div>
 
@@ -161,7 +195,7 @@ export default function Reports() {
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
         <div className="flex flex-wrap gap-3 items-center">
           <div className="flex gap-1 bg-gray-100 rounded-xl p-1 overflow-x-auto no-scrollbar max-w-full">
-            {[["daily", "Daily"], ["week", "Week"], ["month", "Month"], ["quarter", "Quarter"], ["year", "Year"], ["custom", "Custom"]].map(([val, label]) => (
+            {[["today", "Today"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ["last_year", "Last Year"], ["last_years", "Last 5 Years"], ["custom", "Custom"]].map(([val, label]) => (
               <button
                 key={val}
                 onClick={() => handlePeriodChange(val)}
@@ -190,6 +224,173 @@ export default function Reports() {
               />
             </div>
           )}
+        </div>
+      </div>
+
+
+
+      {/* Advanced Payment Analytics */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div className="xl:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 className="font-semibold text-navy flex items-center gap-2"><CreditCard size={16} /> Payment Collection Analytics</h3>
+              <p className="text-xs text-gray-500 mt-0.5">Detailed collection split by Cash, PhonePe, GPay, Paytm, UPI, Card, and Bank Transfer</p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <MiniMetric label="Collected" value={formatCurrency(paymentAnalytics?.summary?.total_collected || 0)} />
+              <MiniMetric label="Bills" value={paymentAnalytics?.summary?.total_bills || 0} />
+              <MiniMetric label="Digital" value={formatCurrency(paymentAnalytics?.summary?.digital_total || 0)} />
+              <MiniMetric label="Avg Ticket" value={formatCurrency(paymentAnalytics?.summary?.avg_ticket || 0)} />
+            </div>
+          </div>
+          {loading ? (
+            <div className="h-64 bg-gray-50 rounded-xl animate-pulse" />
+          ) : paymentTrend.length === 0 ? (
+            <div className="h-64 rounded-xl border border-dashed border-gray-200 flex items-center justify-center text-sm text-gray-400">
+              No payment collections in this period.
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={paymentTrend}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                <XAxis dataKey="period" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} tickFormatter={v => formatCurrency(v)} />
+                <Tooltip formatter={moneyTooltip} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                {paymentBars.map(key => (
+                  <Bar key={key} dataKey={key} stackId="pay" name={key.replace('_', ' ').toUpperCase()} fill={paymentColors[key]} radius={[3, 3, 0, 0]} />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+          <h3 className="font-semibold text-navy mb-4">Method-wise Money Received</h3>
+          <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+            {paymentMethods.length === 0 ? (
+              <p className="text-sm text-gray-400">No payment collections in selected period.</p>
+            ) : paymentMethods.map(pm => (
+              <div key={pm.payment_mode} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-gray-800">{pm.label || pm.payment_mode?.replace('_', ' ')}</p>
+                    <p className="text-xs text-gray-400">{pm.count} bill{pm.count !== 1 ? 's' : ''} · {pm.share_pct || 0}% share</p>
+                  </div>
+                  <p className="font-bold text-green-700 whitespace-nowrap">{formatCurrency(pm.amount || 0)}</p>
+                </div>
+                <div className="mt-2 h-1.5 rounded-full bg-white overflow-hidden border border-gray-100">
+                  <div className="h-full bg-green-500" style={{ width: `${Math.min(100, pm.share_pct || 0)}%` }} />
+                </div>
+                <p className="text-[10px] text-gray-400 mt-1">Avg ticket: {formatCurrency(pm.avg_ticket || 0)}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Signature Capture Audit */}
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="font-semibold text-navy flex items-center gap-2"><ShieldCheck size={16} /> Signature Capture Audit</h3>
+            <p className="text-xs text-gray-500 mt-0.5">Tracks which logged-in staff captured customer signatures during check-in.</p>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[420px]">
+            <thead>
+              <tr className="text-xs text-gray-500 uppercase tracking-wider border-b border-gray-100">
+                <th className="text-left py-2">Staff</th>
+                <th className="text-left py-2">Username</th>
+                <th className="text-right py-2">Signatures Captured</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {(paymentAnalytics?.signature_capture_by_staff || operations?.signature_capture_by_staff || []).length === 0 ? (
+                <tr><td colSpan="3" className="py-4 text-center text-gray-400">No signatures captured in this period.</td></tr>
+              ) : (paymentAnalytics?.signature_capture_by_staff || operations?.signature_capture_by_staff || []).map(row => (
+                <tr key={`${row.username}-${row.staff_name}`} className="hover:bg-gray-50">
+                  <td className="py-2.5 font-medium text-gray-800">{row.staff_name || '—'}</td>
+                  <td className="py-2.5 text-gray-600">{row.username || '—'}</td>
+                  <td className="py-2.5 text-right font-bold text-navy">{row.signatures}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Owner Operations Monitor */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div className="xl:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="font-semibold text-navy flex items-center gap-2"><ShieldCheck size={16} /> Owner Operations Monitor</h3>
+              <p className="text-xs text-gray-500 mt-0.5">Security, compliance, and day-to-day operational health</p>
+            </div>
+            <span className={`text-xs font-bold px-3 py-1 rounded-full ${(operations?.operational_kpis?.compliance_score || 0) >= 85 ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+              Score {operations?.operational_kpis?.compliance_score ?? '—'}%
+            </span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[
+              ['Due Today', operations?.operational_kpis?.due_today, 'Checkout attention'],
+              ['Overdue', operations?.operational_kpis?.overdue, 'Call guest/staff'],
+              ['No Signature', operations?.operational_kpis?.missing_signatures, 'Fix guest register'],
+              ['No ID File', operations?.operational_kpis?.missing_id_files, 'Upload ID proof'],
+              ['Form C Pending', operations?.operational_kpis?.form_c_pending, 'Foreign guest follow-up'],
+              ['Maintenance', operations?.operational_kpis?.maintenance_rooms, 'Repair rooms'],
+              ['Blocked', operations?.operational_kpis?.blocked_rooms, 'Admin hold'],
+              ['Dirty Rooms', operations?.operational_kpis?.dirty_rooms, 'Housekeeping'],
+            ].map(([label, value, sub]) => (
+              <div key={label} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+                <p className="text-[10px] uppercase font-bold text-gray-500">{label}</p>
+                <p className={`text-xl font-bold mt-1 ${value > 0 ? 'text-red-600' : 'text-navy'}`}>{loading ? '—' : (value ?? 0)}</p>
+                <p className="text-[10px] text-gray-400 mt-0.5">{sub}</p>
+              </div>
+            ))}
+          </div>
+          {(operations?.attention_items || []).length > 0 && (
+            <div className="mt-4 rounded-xl bg-red-50 border border-red-100 p-3">
+              <p className="text-xs font-bold text-red-700 flex items-center gap-2"><AlertTriangle size={14} /> Attention required</p>
+              <div className="flex flex-wrap gap-2 mt-2">
+                {operations.attention_items.map(item => (
+                  <span key={item.label} className="text-[11px] font-semibold bg-white border border-red-100 text-red-700 px-2 py-1 rounded-full">
+                    {item.label}: {item.count}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+          <h3 className="font-semibold text-navy flex items-center gap-2 mb-4"><CreditCard size={16} /> Payment Mix</h3>
+          <div className="space-y-2">
+            {(operations?.payment_mix || []).length === 0 ? (
+              <p className="text-sm text-gray-400">No payments in selected period.</p>
+            ) : operations.payment_mix.map(pm => (
+              <div key={pm.payment_mode} className="flex items-center justify-between text-sm border-b border-gray-50 pb-2 last:border-0">
+                <div>
+                  <p className="font-semibold text-gray-800 uppercase">{pm.label || pm.payment_mode.replace('_', ' ')}</p>
+                  <p className="text-xs text-gray-400">{pm.count} bill{pm.count !== 1 ? 's' : ''} · {pm.share_pct || 0}%</p>
+                </div>
+                <p className="font-bold text-green-700">{formatCurrency(pm.amount || 0)}</p>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 xs:grid-cols-2 gap-2 mt-4 pt-4 border-t border-gray-100">
+            <div className="bg-amber-50 rounded-xl p-3">
+              <p className="text-[10px] uppercase font-bold text-amber-700">ADR</p>
+              <p className="font-bold text-amber-900">{formatCurrency(operations?.financial_kpis?.adr || 0)}</p>
+            </div>
+            <div className="bg-blue-50 rounded-xl p-3">
+              <p className="text-[10px] uppercase font-bold text-blue-700">RevPAR</p>
+              <p className="font-bold text-blue-900">{formatCurrency(operations?.financial_kpis?.revpar || 0)}</p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -348,6 +549,15 @@ export default function Reports() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function MiniMetric({ label, value }) {
+  return (
+    <div className="rounded-xl bg-gray-50 border border-gray-100 px-3 py-2">
+      <p className="text-[10px] uppercase font-bold text-gray-400">{label}</p>
+      <p className="font-bold text-navy">{value}</p>
     </div>
   );
 }

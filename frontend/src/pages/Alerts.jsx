@@ -101,7 +101,7 @@ export default function Alerts() {
           <h1 className="font-playfair text-2xl font-bold text-navy">Alert Center</h1>
           <p className="text-sm text-gray-500 mt-0.5">Monitor and manage all notifications</p>
         </div>
-        <div className="flex gap-3">
+        <div className="responsive-actions">
           <button
             onClick={handleRetryAll}
             className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors"
@@ -121,7 +121,7 @@ export default function Alerts() {
 
       {/* Stats Cards */}
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-4 gap-4">
           <StatCard label="Total Sent" value={stats.reduce((a, b) => a + b.count, 0)} icon={<Bell size={18} />} color="blue" />
           <StatCard label="Delivered" value={stats.filter(s => s.status === "sent").reduce((a, b) => a + b.count, 0)} icon={<CheckCircle size={18} />} color="green" />
           <StatCard label="Failed" value={stats.filter(s => s.status === "failed").reduce((a, b) => a + b.count, 0)} icon={<XCircle size={18} />} color="red" />
@@ -357,16 +357,16 @@ function ComposeAlertModal({ onClose, onSent }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-        <div className="bg-navy text-white px-6 py-4 flex items-center justify-between">
+    <div className="modal-backdrop">
+      <div className="modal-box modal-box-md">
+        <div className="modal-header bg-navy text-white">
           <h3 className="font-playfair text-lg font-bold">Send Custom Alert</h3>
-          <button onClick={onClose} className="text-white/70 hover:text-white"><XCircle size={18} /></button>
+          <button onClick={onClose} className="modal-close-btn text-white/70 hover:text-white"><XCircle size={18} /></button>
         </div>
-        <div className="p-6 space-y-4">
+        <div className="modal-body space-y-4">
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Channel</label>
-            <div className="flex gap-3">
+            <div className="responsive-actions">
               {[["sms", "SMS", <MessageSquare size={14} />], ["email", "Email", <Mail size={14} />]].map(([val, label, icon]) => (
                 <button
                   key={val}
@@ -419,7 +419,7 @@ function ComposeAlertModal({ onClose, onSent }) {
               <p className="text-xs text-gray-400 mt-1">{form.message.length} chars</p>
             )}
           </div>
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button onClick={onClose} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-gray-700 text-sm hover:bg-gray-50">
               Cancel
             </button>

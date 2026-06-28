@@ -116,7 +116,7 @@ function renderSummary(name, input, result, status) {
   switch (name) {
     case 'get_dashboard_stats':
       return (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-0.5">
+        <div className="grid grid-cols-1 xs:grid-cols-2 gap-x-3 gap-y-1 mt-0.5">
           <KV k="Occupancy" v={`${result.occupancy_pct}%`} />
           <KV k="Available" v={result.rooms_available} />
           <KV k="Today's check-ins" v={result.checkins_today} />

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import {
   Shield, Phone, Mail, RefreshCw, UserPlus, Ban, CheckCircle, X,
-  KeyRound, RotateCcw, SlidersHorizontal, Smartphone, Hash, Lock
+  KeyRound, RotateCcw, SlidersHorizontal, Smartphone, Hash, Lock, Network, AlertTriangle
 } from "lucide-react";
 import { authAPI } from "../services/api";
 import { toast } from "react-toastify";
@@ -20,8 +20,9 @@ export default function Users() {
   const [permUser, setPermUser] = useState(null);
   const [pinUser, setPinUser] = useState(null);
   const [resetUser, setResetUser] = useState(null);
+  const [securityStatus, setSecurityStatus] = useState(null);
 
-  useEffect(() => { fetchUsers(); }, []);
+  useEffect(() => { fetchUsers(); fetchSecurityStatus(); }, []);
 
   const fetchUsers = async () => {
     setLoading(true);
@@ -32,6 +33,15 @@ export default function Users() {
       toast.error("Failed to load users");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchSecurityStatus = async () => {
+    try {
+      const response = await authAPI.securityStatus();
+      setSecurityStatus(response.data || null);
+    } catch {
+      setSecurityStatus(null);
     }
   };
 
@@ -69,12 +79,34 @@ export default function Users() {
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">Manage users, module access (RBAC) & two-factor login</p>
         </div>
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button onClick={fetchUsers} className="p-2.5 border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors">
+          <button onClick={() => { fetchUsers(); fetchSecurityStatus(); }} className="p-2.5 border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors">
             <RefreshCw size={16} />
           </button>
           <button onClick={() => setShowAddModal(true)} className="flex-1 sm:flex-none btn-gold flex items-center justify-center gap-2 text-sm py-2.5 sm:py-2">
             <UserPlus size={16} /> Add Staff
           </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="premium-card lux-hover p-5 lg:col-span-2">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-navy text-white flex items-center justify-center"><Network size={18} /></div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Remote Staff Protection</p>
+              <h2 className="text-lg font-bold text-navy">{securityStatus?.staff_remote_access_mode === 'block' ? 'Outside staff access blocked' : securityStatus?.staff_remote_access_mode === 'allow' ? 'Network restriction relaxed' : 'Outside staff must verify'}</h2>
+              <p className="text-sm text-gray-500 mt-1">Trusted lodge networks: {(securityStatus?.lodge_network_cidrs || []).length || 0}. Current IP: <span className="font-mono text-navy">{securityStatus?.client_ip || 'unknown'}</span>.</p>
+            </div>
+          </div>
+        </div>
+        <div className="premium-card lux-hover p-5 border-l-4 border-l-amber-400">
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={18} className="text-amber-600 mt-0.5" />
+            <div>
+              <p className="font-bold text-navy text-sm">Owner recommendation</p>
+              <p className="text-xs text-gray-500 mt-1">Give every staff user a PIN/OTP and keep admin account separate for owner-only settings.</p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -229,7 +261,7 @@ function PermissionPicker({ selected, setSelected }) {
 function AddUserModal({ onClose, onSuccess }) {
   const [form, setForm] = useState({ username: "", password: "", full_name: "", role: "staff", email: "", phone: "" });
   const [perms, setPerms] = useState(DEFAULT_STAFF_PERMISSIONS);
-  const [otpMode, setOtpMode] = useState("none");
+  const [otpMode, setOtpMode] = useState("pin");
   const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -253,12 +285,12 @@ function AddUserModal({ onClose, onSuccess }) {
   return (
     <Modal title="Add New Staff Member" onClose={onClose} wide>
       <div className="p-6 space-y-4">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Username"><input required className="inp" value={form.username} onChange={e => setForm({ ...form, username: e.target.value.toLowerCase() })} /></Field>
           <Field label="Password"><input required type="password" className="inp" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></Field>
         </div>
         <Field label="Full Name"><input required className="inp" value={form.full_name} onChange={e => setForm({ ...form, full_name: e.target.value })} /></Field>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Role">
             <select className="inp" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
               <option value="staff">Staff</option>
@@ -277,6 +309,9 @@ function AddUserModal({ onClose, onSuccess }) {
             <option value="pin">Static PIN</option>
           </select>
         </Field>
+        <div className="bg-navy/5 border border-navy/10 rounded-xl p-3 text-xs text-navy">
+          For India lodge operations, staff should normally use a PIN or SMS OTP. If they open the app outside the lodge network, this protects room/payment data.
+        </div>
         {otpMode === "pin" && (
           <Field label="Static PIN (4-8 digits)">
             <input className="inp tracking-widest" inputMode="numeric" maxLength={8} value={pin}
@@ -296,7 +331,7 @@ function AddUserModal({ onClose, onSuccess }) {
           </div>
         )}
 
-        <div className="flex gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">Cancel</button>
           <button type="button" onClick={submit} disabled={loading} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-bold hover:bg-green-700 disabled:opacity-50">
             {loading ? "Creating..." : "Create Staff"}
@@ -326,13 +361,13 @@ function PermissionsModal({ user, onClose, onSuccess }) {
       <div className="p-6 space-y-4">
         <div className="flex items-center justify-between">
           <p className="text-xs text-gray-500">{perms.length} permission{perms.length === 1 ? '' : 's'} selected</p>
-          <div className="flex gap-2">
+          <div className="responsive-actions">
             <button type="button" onClick={() => setPerms(DEFAULT_STAFF_PERMISSIONS)} className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200">Reset to default</button>
             <button type="button" onClick={() => setPerms([])} className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-red-50 text-red-600 hover:bg-red-100">Clear all</button>
           </div>
         </div>
         <PermissionPicker selected={perms} setSelected={setPerms} />
-        <div className="flex gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">Cancel</button>
           <button type="button" onClick={save} disabled={loading} className="flex-1 py-2.5 bg-navy text-white rounded-xl text-sm font-bold hover:bg-navy/90 disabled:opacity-50">
             {loading ? "Saving..." : "Save Permissions"}
@@ -385,7 +420,7 @@ function TwoFactorModal({ user, onClose, onSuccess }) {
               onChange={e => setPin(e.target.value.replace(/\D/g, ""))} placeholder="Enter new PIN" />
           </Field>
         )}
-        <div className="flex gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">Cancel</button>
           <button type="button" onClick={save} disabled={loading} className="flex-1 py-2.5 bg-violet-600 text-white rounded-xl text-sm font-bold hover:bg-violet-700 disabled:opacity-50">
             {loading ? "Saving..." : "Save"}
@@ -401,7 +436,7 @@ function ResetPasswordModal({ user, onClose, onSuccess }) {
   const [pw, setPw] = useState("");
   const [loading, setLoading] = useState(false);
   const save = async () => {
-    if (pw.length < 6) { toast.warning("Password must be at least 6 characters"); return; }
+    if (pw.length < 8) { toast.warning("Password must be at least 8 characters"); return; }
     setLoading(true);
     try {
       await authAPI.resetPassword(user.user_id, pw);
@@ -415,10 +450,10 @@ function ResetPasswordModal({ user, onClose, onSuccess }) {
     <Modal title={`Reset Password — ${user.full_name || user.username}`} onClose={onClose}>
       <div className="p-6 space-y-4">
         <Field label="New Password">
-          <input type="text" className="inp" value={pw} onChange={e => setPw(e.target.value)} placeholder="At least 6 characters" autoFocus />
+          <input type="text" className="inp" value={pw} onChange={e => setPw(e.target.value)} placeholder="At least 8 characters" autoFocus />
         </Field>
         <p className="text-xs text-gray-400">The staff member should change this after their next login. Any account lock will be cleared.</p>
-        <div className="flex gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">Cancel</button>
           <button type="button" onClick={save} disabled={loading} className="flex-1 py-2.5 bg-amber-600 text-white rounded-xl text-sm font-bold hover:bg-amber-700 disabled:opacity-50">
             {loading ? "Resetting..." : "Reset Password"}
@@ -432,13 +467,13 @@ function ResetPasswordModal({ user, onClose, onSuccess }) {
 /* ─────────────── Small UI helpers ─────────────── */
 function Modal({ title, children, onClose, wide }) {
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className={`bg-white rounded-2xl w-full ${wide ? 'max-w-lg' : 'max-w-md'} shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto`}>
-        <div className="bg-navy text-white px-6 py-4 flex items-center justify-between sticky top-0">
+    <div className="modal-backdrop">
+      <div className={`modal-box ${wide ? 'modal-box-lg' : 'modal-box-md'}`}>
+        <div className="modal-header bg-navy text-white">
           <h3 className="font-playfair text-lg font-bold">{title}</h3>
-          <button onClick={onClose} className="text-white/70 hover:text-white"><X size={18} /></button>
+          <button onClick={onClose} className="modal-close-btn text-white/70 hover:text-white"><X size={18} /></button>
         </div>
-        {children}
+        <div className="modal-body p-0">{children}</div>
       </div>
     </div>
   );

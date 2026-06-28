@@ -196,13 +196,13 @@ function CreateModal({ onSubmit, onClose }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-box" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-6 border-b">
+      <div className="modal-box modal-box-lg" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
           <h2 className="text-xl font-display font-bold text-navy">New Agency Partner</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
+          <button onClick={onClose} className="modal-close-btn-light"><X size={20} /></button>
         </div>
-        <div className="p-6 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+        <div className="modal-body space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="label">Agency Name *</label>
               <input className="input-field" value={form.name}
@@ -235,7 +235,7 @@ function CreateModal({ onSubmit, onClose }) {
               <input className="input-field" value={form.website}
                      onChange={e => update('website', e.target.value)} placeholder="https://..." />
             </div>
-            <div className="col-span-2">
+            <div className="md:col-span-2">
               <label className="label">Webhook URL (POST endpoint we'll notify)</label>
               <input className="input-field" value={form.webhook_url}
                      onChange={e => update('webhook_url', e.target.value)}
@@ -265,7 +265,7 @@ function CreateModal({ onSubmit, onClose }) {
                      value={form.max_advance_days}
                      onChange={e => update('max_advance_days', parseInt(e.target.value) || 180)} />
             </div>
-            <div className="col-span-2">
+            <div className="md:col-span-2">
               <label className="label">Allowed Room Types (comma list)</label>
               <input className="input-field font-mono text-xs"
                      value={form.allowed_room_types}
@@ -273,7 +273,7 @@ function CreateModal({ onSubmit, onClose }) {
             </div>
           </div>
         </div>
-        <div className="p-6 border-t flex justify-end gap-3">
+        <div className="modal-footer justify-end">
           <button onClick={onClose} className="btn-outline">Cancel</button>
           <button onClick={submit} disabled={submitting} className="btn-primary">
             {submitting ? 'Creating...' : 'Create Partner'}
@@ -294,8 +294,8 @@ function CredentialsModal({ data, onClose }) {
   }
   return (
     <div className="modal-backdrop">
-      <div className="modal-box" onClick={e => e.stopPropagation()}>
-        <div className="bg-amber-50 border-b border-amber-200 p-6 flex items-start gap-3">
+      <div className="modal-box modal-box-lg" onClick={e => e.stopPropagation()}>
+        <div className="modal-header bg-amber-50 border-amber-200">
           <AlertTriangle className="text-amber-600 flex-shrink-0 mt-0.5" size={20} />
           <div className="flex-1">
             <h2 className="text-lg font-display font-bold text-navy">
@@ -307,7 +307,7 @@ function CredentialsModal({ data, onClose }) {
             </p>
           </div>
         </div>
-        <div className="p-6 space-y-4">
+        <div className="modal-body space-y-4">
           <CredField label="API Key (X-API-Key header)" value={data.api_key}
                      onCopy={() => copy(data.api_key, 'API Key')} />
           <CredField label="API Secret (X-API-Secret header)" value={data.api_secret}
@@ -328,7 +328,7 @@ function CredentialsModal({ data, onClose }) {
             </pre>
           </div>
         </div>
-        <div className="p-6 border-t flex justify-end">
+        <div className="modal-footer justify-end">
           <button onClick={onClose} className="btn-primary">I've saved them</button>
         </div>
       </div>
@@ -380,13 +380,13 @@ function DetailModal({ agencyId, agency, onClose }) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-box" style={{ maxWidth: '800px' }} onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-6 border-b">
+      <div className="modal-box modal-box-xl" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
           <div>
             <h2 className="text-xl font-display font-bold text-navy">{agency.name}</h2>
             <p className="text-xs text-gray-500 font-mono">{agency.code}</p>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={20} /></button>
+          <button onClick={onClose} className="modal-close-btn-light"><X size={20} /></button>
         </div>
 
         <div className="border-b flex">
@@ -402,7 +402,7 @@ function DetailModal({ agencyId, agency, onClose }) {
           ))}
         </div>
 
-        <div className="p-6 max-h-[500px] overflow-y-auto">
+        <div className="modal-body">
           {tab === 'info' && (
             <div className="space-y-2 text-sm">
               <KV label="Name" value={agency.name} />

@@ -372,7 +372,7 @@ export default function AgentChat({ open, onClose }) {
       />
 
       {/* Panel */}
-      <div className="fixed right-0 top-0 bottom-0 w-full sm:w-[480px] bg-white z-50 shadow-2xl flex flex-col animate-slide-in-right">
+      <div className="fixed right-0 top-0 bottom-0 w-full sm:w-[480px] max-w-full bg-white z-[90] shadow-2xl flex flex-col animate-slide-in-right">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-navy text-white">
           <div className="flex items-center gap-2">
@@ -462,7 +462,7 @@ export default function AgentChat({ open, onClose }) {
             <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-2">
               Quick actions
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
               <QuickBtn icon={Activity} label="Today's status" onClick={() => send('/dashboard')} />
               <QuickBtn icon={AlertTriangle} label="Overdue checkouts" onClick={() => send('/overdue')} />
               <QuickBtn icon={CalendarClock} label="Upcoming arrivals" onClick={() => send('/arrivals')} />

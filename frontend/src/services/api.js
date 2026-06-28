@@ -8,6 +8,16 @@ function getToken() {
   return localStorage.getItem("lms_token");
 }
 
+function emitDataChanged(path) {
+  if (typeof window === "undefined") return;
+  if (path?.startsWith("/auth/")) return;
+  window.dispatchEvent(new CustomEvent("lms:data_changed", { detail: { path } }));
+}
+
+function isMutatingMethod(method) {
+  return ["POST", "PUT", "PATCH", "DELETE"].includes(String(method || "").toUpperCase());
+}
+
 async function request(method, path, body, opts = {}) {
   const headers = { ...opts.headers };
   const token = getToken();
@@ -45,7 +55,18 @@ async function request(method, path, body, opts = {}) {
     throw err;
   }
 
+  if (isMutatingMethod(method)) emitDataChanged(path);
   return data;
+}
+
+
+export async function openProtectedFile(filePath) {
+  if (!filePath) return;
+  const safePath = String(filePath).replace(/^\/+/, "");
+  const blob = await api.getBlob(`/files/${encodeURIComponent(safePath).replace(/%2F/g, "/")}`);
+  const url = window.URL.createObjectURL(blob);
+  window.open(url, "_blank", "noopener,noreferrer");
+  setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
 }
 
 export const api = {
@@ -69,7 +90,10 @@ axiosInst.interceptors.request.use(cfg => {
   return cfg;
 });
 axiosInst.interceptors.response.use(
-  r => r,
+  r => {
+    if (isMutatingMethod(r.config?.method)) emitDataChanged(r.config?.url || "");
+    return r;
+  },
   err => {
     const status = err.response?.status;
     const url = err.config?.url || "";
@@ -103,6 +127,7 @@ export const authAPI = {
   setOtpMode:     (id, d) => axiosInst.put(`/auth/users/${id}/otp-mode`, d),
   resetPassword:  (id, new_password) => axiosInst.put(`/auth/users/${id}/reset-password`, { new_password }),
   permissionsCatalog: () => axiosInst.get("/auth/permissions-catalog"),
+  securityStatus: () => axiosInst.get("/auth/security-status"),
 };
 
 export const customersAPI = {

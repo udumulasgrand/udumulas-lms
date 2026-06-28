@@ -4,7 +4,7 @@ import { Search, LogOut, Calendar, Clock, User, RefreshCw, Filter, Eye, AlertCir
 import { api } from "../services/api";
 import { toast } from "react-toastify";
 import CheckinModal from "../components/checkins/CheckinModal";
-import { formatDateTime } from "../utils/datetime";
+import { formatDateTime, toDateTimeLocalInput } from "../utils/datetime";
 import GuestSearchInput from "../components/GuestSearchInput";
 
 export default function Checkins() {
@@ -154,10 +154,8 @@ export default function Checkins() {
   const openLate = (c) => {
     let prefill = "";
     if (c.expected_checkout) {
-      // datetime-local wants "YYYY-MM-DDTHH:mm" in local time.
-      const d = new Date(c.expected_checkout);
-      const pad = (n) => String(n).padStart(2, "0");
-      prefill = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      // datetime-local wants "YYYY-MM-DDTHH:mm"; values represent IST wall-clock time.
+      prefill = toDateTimeLocalInput(c.expected_checkout);
     }
     setLateData({ new_checkout_time: prefill, late_fee: 0, notes: "" });
     setLateTarget(c);
@@ -190,7 +188,7 @@ export default function Checkins() {
 
   const handleDownloadPDF = async (checkinId, invoiceNo) => {
     try {
-      const blob = await api.get(`/checkins/${checkinId}/invoice/pdf`, { responseType: 'blob' });
+      const blob = await api.getBlob(`/checkins/${checkinId}/invoice/pdf`);
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -214,7 +212,7 @@ export default function Checkins() {
           <h1 className="font-playfair text-xl sm:text-2xl font-bold text-navy">Check-ins</h1>
           <p className="text-xs text-gray-500 mt-0.5">{total} records found</p>
         </div>
-        <div className="flex gap-2 w-full sm:w-auto">
+        <div className="responsive-actions w-full sm:w-auto">
           <button onClick={fetchCheckins} className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50">
             <RefreshCw size={14} /> Refresh
           </button>
@@ -276,7 +274,7 @@ export default function Checkins() {
                     </div>
                     <span className="bg-navy/10 text-navy text-xs font-bold px-2 py-1 rounded-lg">Rm {c.room_number}</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="grid grid-cols-1 xs:grid-cols-2 gap-2 text-[11px]">
                     <div><p className="text-gray-400">In</p><p className="font-medium">{formatDateTime(c.checkin_datetime)}</p></div>
                     <div><p className="text-gray-400">Tariff</p><p className="font-medium">₹{c.tariff_per_night?.toLocaleString("en-IN")}</p></div>
                     {c.expected_checkout && (
@@ -351,23 +349,23 @@ export default function Checkins() {
 
       {/* Checkout Modal */}
       {checkoutTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl">
+        <div className="modal-backdrop">
+          <div className="modal-box modal-box-sm p-4 sm:p-6">
             <div className="text-center mb-5">
               <div className="w-14 h-14 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-3"><LogOut size={24} className="text-red-600" /></div>
               <h3 className="text-lg font-bold">Confirm Checkout</h3>
               <p className="text-sm text-gray-500 mt-1">Room {checkoutTarget.room_number}: {checkoutTarget.customer?.first_name} {checkoutTarget.customer?.last_name}</p>
             </div>
             <div className="space-y-4 mb-6">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div><label className="text-[10px] font-bold text-gray-400 uppercase">Charges</label><input type="number" className="w-full mt-1 px-3 py-2 border rounded-lg text-sm" value={checkoutData.additional_charges} onChange={e => setCheckoutData({ ...checkoutData, additional_charges: parseFloat(e.target.value) || 0 })} /></div>
                 <div><label className="text-[10px] font-bold text-gray-400 uppercase">Discount</label><input type="number" className="w-full mt-1 px-3 py-2 border rounded-lg text-sm" value={checkoutData.discount} onChange={e => setCheckoutData({ ...checkoutData, discount: parseFloat(e.target.value) || 0 })} /></div>
               </div>
               <select className="w-full mt-1 px-3 py-2 border rounded-lg text-sm" value={checkoutData.payment_mode} onChange={e => setCheckoutData({ ...checkoutData, payment_mode: e.target.value })}>
-                <option value="cash">Cash</option><option value="card">Card</option><option value="upi">UPI / PhonePe</option>
+                <option value="cash">Cash</option><option value="card">Card</option><option value="upi">UPI / QR</option><option value="phonepe">PhonePe</option><option value="gpay">GPay</option><option value="paytm">Paytm</option><option value="online">Online Transfer</option>
               </select>
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <button onClick={() => setCheckoutTarget(null)} className="flex-1 py-2.5 border rounded-xl text-gray-700 text-sm">Cancel</button>
               <button onClick={handleCheckout} disabled={checkingOut} className="flex-1 py-2.5 bg-red-600 text-white rounded-xl text-sm font-semibold disabled:opacity-60">{checkingOut ? "..." : "Confirm"}</button>
             </div>
@@ -377,8 +375,8 @@ export default function Checkins() {
 
       {/* Late Checkout Modal */}
       {lateTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl">
+        <div className="modal-backdrop">
+          <div className="modal-box modal-box-sm p-4 sm:p-6">
             <div className="text-center mb-5">
               <div className="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-3"><Clock size={24} className="text-amber-600" /></div>
               <h3 className="text-lg font-bold">Late Checkout</h3>
@@ -420,7 +418,7 @@ export default function Checkins() {
                 />
               </div>
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <button onClick={() => setLateTarget(null)} className="flex-1 py-2.5 border rounded-xl text-gray-700 text-sm">Cancel</button>
               <button onClick={handleLateCheckout} disabled={savingLate} className="flex-1 py-2.5 bg-amber-600 text-white rounded-xl text-sm font-semibold disabled:opacity-60">{savingLate ? "Saving..." : "Save"}</button>
             </div>
@@ -454,13 +452,13 @@ function StatusBadge({ status, isOverdue }) {
 
 function CheckinDetailModal({ checkin, onClose }) {
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-        <div className="bg-navy text-white px-6 py-4 flex items-center justify-between">
+    <div className="modal-backdrop">
+      <div className="modal-box modal-box-md">
+        <div className="modal-header bg-navy text-white">
           <h3 className="text-lg font-bold">Check-in Details</h3>
           <button onClick={onClose} className="hover:text-white/70"><X size={18} /></button>
         </div>
-        <div className="p-6 grid grid-cols-2 gap-4">
+        <div className="modal-body grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Info label="Guest" value={`${checkin.customer?.first_name} ${checkin.customer?.last_name}`} />
           <Info label="Phone" value={checkin.customer?.phone} />
           <Info label="Room" value={checkin.room_number} />
@@ -493,7 +491,7 @@ function InvoiceCard({ invoice, onClose, onViewDetails, onDownload }) {
         <div className="w-10 h-10 bg-green-500 rounded-xl flex items-center justify-center flex-shrink-0"><Download size={20} className="text-white" /></div>
         <div><p className="font-semibold text-green-800 text-sm">Checkout Complete</p><p className="text-xs text-green-600">Inv: {invoice.invoice_number} · Total: ₹{invoice.total_amount}</p></div>
       </div>
-      <div className="flex gap-2 w-full sm:w-auto">
+      <div className="responsive-actions w-full sm:w-auto">
         <button onClick={onViewDetails} className="flex-1 sm:flex-none px-4 py-2 bg-white text-green-700 border border-green-200 text-xs rounded-xl">View</button>
         <button onClick={() => onDownload(invoice.checkin_id || invoice.invoice_id, invoice.invoice_number)} className="flex-1 sm:flex-none px-4 py-2 bg-green-600 text-white text-xs rounded-xl flex items-center justify-center gap-2"><Download size={12} /> PDF</button>
         <button onClick={onClose} className="text-green-600 p-2"><X size={18} /></button>
@@ -505,13 +503,13 @@ function InvoiceCard({ invoice, onClose, onViewDetails, onDownload }) {
 function InvoiceModal({ invoice, onClose, onDownload }) {
   if (!invoice) return null;
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-        <div className="bg-navy p-6 text-white flex justify-between items-center">
+    <div className="modal-backdrop">
+      <div className="modal-box modal-box-md">
+        <div className="modal-header bg-navy text-white">
           <div><h3 className="text-xl font-bold font-playfair text-gold">Invoice</h3><p className="text-xs opacity-60 mt-1">#{invoice.invoice_number}</p></div>
-          <button onClick={onClose} className="hover:bg-white/10 p-2 rounded-full"><X size={20} /></button>
+          <button onClick={onClose} className="modal-close-btn"><X size={20} /></button>
         </div>
-        <div className="p-6 space-y-3">
+        <div className="modal-body space-y-3">
           <div className="flex justify-between text-sm"><span>Room Charges</span><span className="font-semibold">₹{Number(invoice.room_charges || 0).toLocaleString('en-IN')}</span></div>
           {Number(invoice.additional_charges) > 0 && (
             <div className="flex justify-between text-sm"><span>Additional Charges</span><span className="font-semibold">₹{Number(invoice.additional_charges).toLocaleString('en-IN')}</span></div>
@@ -526,7 +524,7 @@ function InvoiceModal({ invoice, onClose, onDownload }) {
             <div className="flex justify-between text-sm text-green-700"><span>Advance Adjusted</span><span className="font-semibold">− ₹{Number(invoice.advance_adjusted).toLocaleString('en-IN')}</span></div>
           )}
           <div className="border-t pt-3 flex justify-between"><span className="text-navy font-bold text-lg">Total Payable</span><span className="text-navy font-bold text-2xl">₹{Number(invoice.total_amount || 0).toLocaleString('en-IN')}</span></div>
-          <div className="flex gap-3 pt-3">
+          <div className="flex flex-col sm:flex-row gap-3 pt-3">
             <button onClick={onClose} className="flex-1 py-3 border rounded-2xl text-gray-600 font-bold">Done</button>
             <button onClick={() => onDownload(invoice.checkin_id || invoice.invoice_id, invoice.invoice_number)} className="flex-1 py-3 bg-navy text-white rounded-2xl font-bold flex items-center justify-center gap-2"><Download size={18} /> PDF</button>
           </div>

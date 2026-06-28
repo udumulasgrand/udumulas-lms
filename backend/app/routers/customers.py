@@ -189,7 +189,7 @@ def list_customers(
             Customer.first_name.ilike(f"%{search}%"),
             Customer.last_name.ilike(f"%{search}%"),
             Customer.phone.like(f"%{search}%"),
-            func.concat(Customer.first_name, ' ', Customer.last_name).ilike(f"%{search}%")
+            (Customer.first_name + ' ' + Customer.last_name).ilike(f"%{search}%")
         ))
     if phone:
         query = query.filter(Customer.phone.like(f"%{phone}%"))

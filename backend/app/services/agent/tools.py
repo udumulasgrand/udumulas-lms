@@ -35,6 +35,12 @@ from ..audit_service import log_audit
 
 logger = logging.getLogger(__name__)
 
+try:
+    from ...timezone import now_ist, today_ist
+except Exception:  # pragma: no cover
+    now_ist = datetime.now
+    today_ist = date.today
+
 
 # ──────────────────────────────────────────────────────────────────────────
 @dataclass
@@ -203,8 +209,9 @@ def _resolve_room(db: Session, q: str) -> Optional[Room]:
 async def get_dashboard_stats(ctx: ToolContext):
     db = ctx.db
     rooms_total = db.query(Room).filter(Room.is_active == True).count()
-    rooms_occupied = (db.query(Checkin)
-                      .filter(Checkin.status == CheckinStatus.active).count())
+    rooms_occupied = (db.query(Room)
+                      .filter(Room.is_active == True,
+                              Room.status == RoomStatus.occupied).count())
     rooms_avail = (db.query(Room)
                    .filter(Room.is_active == True,
                            Room.status == RoomStatus.available).count())
@@ -212,13 +219,13 @@ async def get_dashboard_stats(ctx: ToolContext):
                    .filter(Room.is_active == True,
                            Room.status == RoomStatus.maintenance).count())
 
-    today = date.today()
+    today = today_ist()
     todays_checkins = (db.query(Checkin)
                        .filter(cast(Checkin.checkin_datetime, SqlDate) == today).count())
     # expected_checkout is a DateTime — compare against now() for overdue.
     overdue = (db.query(Checkin)
                .filter(Checkin.status == CheckinStatus.active,
-                       Checkin.expected_checkout < datetime.now(),
+                       Checkin.expected_checkout < now_ist(),
                        Checkin.expected_checkout.isnot(None)).count())
 
     upcoming = (db.query(Booking)
@@ -245,7 +252,7 @@ async def get_dashboard_stats(ctx: ToolContext):
         "upcoming_arrivals_7d": upcoming,
         "revenue_today": float(revenue_today),
         "revenue_month_to_date": float(revenue_mtd),
-        "as_of": datetime.utcnow().isoformat() + "Z",
+        "as_of": now_ist().isoformat(),
     }
 
 
@@ -377,7 +384,7 @@ async def list_active_checkins(ctx: ToolContext):
     input_schema={"type": "object", "properties": {}},
 )
 async def list_overdue_checkins(ctx: ToolContext):
-    now = datetime.now()
+    now = now_ist()
     today = now.date()
     rows = (ctx.db.query(Checkin)
             .filter(Checkin.status == CheckinStatus.active,
@@ -405,7 +412,7 @@ async def list_overdue_checkins(ctx: ToolContext):
     },
 )
 async def list_upcoming_arrivals(ctx: ToolContext, days: int = 7):
-    today = date.today()
+    today = today_ist()
     end = today + timedelta(days=max(1, min(days, 60)))
     rows = (ctx.db.query(Booking)
             .filter(Booking.status.in_([BookingStatus.confirmed, BookingStatus.pending]),
@@ -468,7 +475,7 @@ async def list_bookings(ctx: ToolContext, status=None, source=None, search=None,
     },
 )
 async def get_revenue_report(ctx: ToolContext, from_date=None, to_date=None):
-    today = date.today()
+    today = today_ist()
     fd = from_date or (today - timedelta(days=30)).isoformat()
     td = to_date or today.isoformat()
     rows = (ctx.db.query(
@@ -672,7 +679,7 @@ async def create_customer(ctx: ToolContext, first_name, last_name, phone,
                                   "description": "ISO date or datetime. e.g. '2026-05-08T10:30'"},
             "tariff_per_night": {"type": "number"},
             "payment_mode": {"type": "string",
-                             "enum": ["cash", "card", "upi", "online"], "default": "cash"},
+                             "enum": ["cash", "card", "upi", "phonepe", "gpay", "paytm", "online"], "default": "cash"},
             "sms_alerts": {"type": "boolean", "default": True},
             "special_notes": {"type": "string"},
         },
@@ -732,7 +739,7 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
                 f"{linked_booking.guest_phone}, not {customer.phone}."
             )
     else:
-        today = date.today()
+        today = today_ist()
         linked_booking = (db.query(Booking)
                           .filter(Booking.guest_phone == customer.phone,
                                   Booking.status.in_([BookingStatus.confirmed,
@@ -774,7 +781,7 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
                 )
     else:
         # Default = check-in time + 24 hours (lodge convention).
-        exp_co = datetime.now() + timedelta(days=1)
+        exp_co = now_ist() + timedelta(days=1)
 
     # Credit booking advance toward the stay so the final bill matches the
     # UI's "from booking" check-in flow.
@@ -786,7 +793,7 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
         customer_id=customer.customer_id,
         room_id=room.room_id,
         booking_id=linked_booking.booking_id if linked_booking else None,
-        checkin_datetime=datetime.utcnow(),
+        checkin_datetime=now_ist(),
         expected_checkout=exp_co,
         members_count=members_count,
         deposit_amount=Decimal(str(deposit_amount)),
@@ -868,7 +875,7 @@ async def create_checkin(ctx: ToolContext, customer_id: int, room_id: int,
             "additional_charges": {"type": "number", "default": 0, "minimum": 0},
             "discount_amount": {"type": "number", "default": 0, "minimum": 0},
             "payment_mode": {"type": "string",
-                             "enum": ["cash", "card", "upi", "online"], "default": "cash"},
+                             "enum": ["cash", "card", "upi", "phonepe", "gpay", "paytm", "online"], "default": "cash"},
             "deposit_refunded": {"type": "number"},
         },
     },
@@ -885,7 +892,7 @@ async def checkout_guest(ctx: ToolContext, checkin_id: int,
     if not ch:
         raise ToolError(f"No active check-in #{checkin_id}.")
 
-    now = datetime.utcnow()
+    now = now_ist()
     elapsed = (now - ch.checkin_datetime).total_seconds() / 86400
     nights = max(1, int(elapsed) + (1 if elapsed % 1 > 0 else 0))
     room_charges = nights * float(ch.tariff_per_night or 0)
@@ -1010,7 +1017,7 @@ async def checkout_guest(ctx: ToolContext, checkin_id: int,
             "advance_amount": {"type": "number", "default": 0,
                                "description": "Advance/prepayment collected now."},
             "advance_payment_mode": {"type": "string", "default": "cash",
-                                     "enum": ["cash", "card", "upi", "online"]},
+                                     "enum": ["cash", "card", "upi", "phonepe", "gpay", "paytm", "online"]},
             "special_requests": {"type": "string"},
         },
     },
@@ -1031,7 +1038,7 @@ async def create_booking(ctx: ToolContext, guest_name, guest_phone, room_type,
         raise ToolError("Dates must be ISO format YYYY-MM-DD.")
     if co <= ci:
         raise ToolError("checkout_date must be after checkin_date.")
-    if ci < date.today():
+    if ci < today_ist():
         raise ToolError("checkin_date cannot be in the past.")
     if room_type not in [t.value for t in RoomType]:
         raise ToolError(f"Invalid room_type: {room_type}")
@@ -1047,7 +1054,7 @@ async def create_booking(ctx: ToolContext, guest_name, guest_phone, room_type,
         raise ToolError(f"Advance (₹{advance}) cannot exceed booking total (₹{total}).")
 
     db = ctx.db
-    today = datetime.utcnow()
+    today = now_ist()
     prefix = f"UDM-{today.strftime('%Y%m')}-"
     last = (db.query(Booking).filter(Booking.booking_ref.like(prefix + "%"))
             .order_by(desc(Booking.booking_id)).first())
@@ -1117,7 +1124,7 @@ async def cancel_booking(ctx: ToolContext, booking_id: int, reason: Optional[str
                     BookingStatus.checked_in, BookingStatus.no_show]:
         raise ToolError(f"Cannot cancel a booking in status: {_enum_val(b.status)}.")
     b.status = BookingStatus.cancelled
-    b.cancelled_at = datetime.utcnow()
+    b.cancelled_at = now_ist()
     b.cancellation_reason = reason or "Cancelled via agent"
     ctx.db.commit()
     ctx.audit(action="booking.cancelled", entity_type="booking",

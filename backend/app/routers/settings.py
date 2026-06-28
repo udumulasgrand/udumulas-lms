@@ -86,7 +86,9 @@ def get_public_settings(db: Session = Depends(get_db)):
                    # Tariff defaults are needed on the New Check-in form so the
                    # rent field can pre-fill correctly. Not sensitive.
                    "tariff_deluxe_ac", "tariff_ac", "tariff_non_ac", "tariff_house",
-                   "gst_rate", "gst_enabled", "gst_threshold"]
+                   "gst_rate", "gst_enabled", "gst_threshold",
+                   "upi_id", "gpay_number", "phonepe_number", "paytm_number",
+                   "guest_signature_required", "guest_declaration_text"]
     settings = db.query(Setting).filter(Setting.setting_key.in_(public_keys)).all()
     return {s.setting_key: s.setting_value for s in settings}
 
@@ -122,7 +124,13 @@ def update_setting(setting_key: str, body: SettingUpdate,
                             ("gst_", "tariff"), ("gstin", "tariff"),
                             ("sms_", "alerts"), ("twilio_", "alerts"),
                             ("smtp_", "alerts"), ("email_", "alerts"),
-                            ("agent_", "agent")):
+                            ("agent_", "agent"),
+                            ("staff_token", "security"), ("admin_token", "security"),
+                            ("guest_signature", "security"), ("guest_declaration", "security"),
+                            ("staff_remote_access", "security"),
+                            ("lodge_network", "security"),
+                            ("upi_", "tariff"), ("phonepe_", "tariff"), ("gpay_", "tariff"),
+                            ("paytm_", "tariff")):
             if setting_key.startswith(prefix):
                 group = grp; break
         db.add(Setting(setting_key=setting_key, setting_value=str_val,
@@ -184,7 +192,13 @@ def bulk_update_settings(body: BulkSettingUpdate,
                                 ("daily_summary", "alerts"), ("overdue_", "alerts"),
                                 ("session_", "system"), ("max_login", "system"),
                                 ("lockout_", "system"), ("reminder_", "alerts"),
-                                ("maintenance_", "system")):
+                                ("maintenance_", "system"),
+                                ("staff_token", "security"), ("admin_token", "security"),
+                                ("guest_signature", "security"), ("guest_declaration", "security"),
+                                ("staff_remote_access", "security"),
+                                ("lodge_network", "security"),
+                                ("upi_", "tariff"), ("phonepe_", "tariff"), ("gpay_", "tariff"),
+                                ("paytm_", "tariff")):
                 if key.startswith(prefix):
                     group = grp
                     break

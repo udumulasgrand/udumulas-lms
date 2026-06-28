@@ -6,6 +6,7 @@ from ..models import Room, RoomStatus, Checkin, CheckinStatus, Customer
 from ..auth import get_current_user, require_admin, require_permission
 from pydantic import BaseModel
 from datetime import date, datetime
+from ..timezone import now_ist
 
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 
@@ -43,7 +44,7 @@ def room_to_dict(r: Room, include_active_checkin: bool = True):
             if isinstance(exp_checkout, datetime) and exp_checkout.tzinfo is not None:
                 exp_checkout = exp_checkout.replace(tzinfo=None)
                 
-            if exp_checkout <= datetime.now():
+            if exp_checkout <= now_ist():
                 effective_status = "checkout_due"
 
     return {
@@ -81,7 +82,7 @@ def list_rooms(
     if status and status != "all":
         if status == "checkout_due":
             # Special: occupied rooms whose expected_checkout (datetime) has passed.
-            now = datetime.now()
+            now = now_ist()
             rooms = db.query(Room).filter(Room.status == RoomStatus.occupied, Room.is_active == True).all()
             return [room_to_dict(r) for r in rooms
                     if any(ch.status == CheckinStatus.active and ch.expected_checkout
@@ -129,8 +130,33 @@ def update_room_status(room_id: int, body: RoomStatusUpdate,
     room = db.query(Room).filter(Room.room_id == room_id).first()
     if not room:
         raise HTTPException(status_code=404, detail="Room not found")
-    room.status = body.status
-    if body.description:
+
+    try:
+        new_status = RoomStatus(body.status)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid room status. Use available, occupied, maintenance, or blocked.",
+        )
+
+    active_checkin = db.query(Checkin).filter(
+        Checkin.room_id == room.room_id,
+        Checkin.status == CheckinStatus.active,
+    ).first()
+
+    if active_checkin and new_status != RoomStatus.occupied:
+        raise HTTPException(
+            status_code=409,
+            detail="Room has an active guest. Please process checkout before marking it available, maintenance, or blocked.",
+        )
+    if not active_checkin and new_status == RoomStatus.occupied:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot mark a room occupied without an active check-in. Use New Check-in instead.",
+        )
+
+    room.status = new_status.value
+    if body.description is not None:
         room.description = body.description
     db.commit()
     return {"success": True, "room_number": room.room_number, "status": room.status}

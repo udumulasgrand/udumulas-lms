@@ -2,15 +2,88 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import func, cast, Date
 from typing import Optional
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 import io
 
 from ..database import get_db
 from ..models import (Checkin, CheckinStatus, Invoice, Customer, Room,
-                      RoomStatus, Alert, Setting)
+                      RoomStatus, Alert, Setting, User)
 from ..auth import get_current_user, require_admin
+from ..timezone import now_ist, today_ist
+from ..payment_modes import PAYMENT_MODE_ALIASES
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+PAYMENT_LABELS = {
+    "cash": "Cash",
+    "upi": "UPI / QR",
+    "phonepe": "PhonePe",
+    "gpay": "GPay",
+    "paytm": "Paytm",
+    "card": "Card",
+    "bank_transfer": "Bank Transfer",
+    "online": "Online Transfer",
+    "other": "Other",
+}
+PAYMENT_ORDER = ["cash", "phonepe", "gpay", "paytm", "upi", "card", "bank_transfer", "online", "other"]
+DIGITAL_PAYMENT_MODES = {"upi", "phonepe", "gpay", "paytm", "card", "bank_transfer", "online"}
+
+
+def _canon_payment_mode(value: Optional[str]) -> str:
+    raw = (value or "cash").strip().lower().replace(" ", "_").replace("-", "_")
+    return PAYMENT_MODE_ALIASES.get(raw, "other")
+
+
+def _payment_label(mode: str) -> str:
+    return PAYMENT_LABELS.get(mode, (mode or "other").replace("_", " ").title())
+
+
+def _parse_date_window(from_date: Optional[str], to_date: Optional[str], *, default_days: int = 30):
+    if not from_date:
+        from_dt = now_ist() - timedelta(days=default_days)
+    else:
+        from_dt = datetime.fromisoformat(from_date)
+    if not to_date:
+        to_dt = now_ist()
+    else:
+        to_dt = datetime.fromisoformat(to_date + "T23:59:59")
+    return from_dt, to_dt
+
+
+def _period_window(period: str, from_date: Optional[str] = None, to_date: Optional[str] = None):
+    today = today_ist()
+    p = (period or "custom").lower()
+    if p == "today":
+        start, end = today, today
+    elif p == "week":
+        start, end = today - timedelta(days=6), today
+    elif p == "month":
+        start, end = today.replace(day=1), today
+    elif p == "year":
+        start, end = today.replace(month=1, day=1), today
+    elif p in {"last_year", "previous_year"}:
+        year = today.year - 1
+        start, end = today.replace(year=year, month=1, day=1), today.replace(year=year, month=12, day=31)
+    elif p in {"last_years", "years", "last_5_years"}:
+        start, end = today.replace(year=today.year - 4, month=1, day=1), today
+    elif from_date or to_date:
+        return _parse_date_window(from_date, to_date)
+    else:
+        start, end = today.replace(day=1), today
+    return datetime.combine(start, datetime.min.time()), datetime.combine(end, datetime.max.time())
+
+
+def _bucket_label(dt: Optional[datetime], bucket: str) -> str:
+    if not dt:
+        return "unknown"
+    if bucket == "year":
+        return dt.strftime("%Y")
+    if bucket == "month":
+        return dt.strftime("%Y-%m")
+    if bucket == "week":
+        iso = dt.isocalendar()
+        return f"{iso.year}-W{iso.week:02d}"
+    return dt.strftime("%Y-%m-%d")
 
 
 @router.get("/summary")
@@ -18,12 +91,12 @@ def get_summary_report(from_date: Optional[str] = None, to_date: Optional[str] =
                        db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     # Defaults to last 30 days if not provided
     if not from_date:
-        from_dt = datetime.now() - timedelta(days=30)
+        from_dt = now_ist() - timedelta(days=30)
     else:
         from_dt = datetime.fromisoformat(from_date)
     
     if not to_date:
-        to_dt = datetime.now()
+        to_dt = now_ist()
     else:
         to_dt = datetime.fromisoformat(to_date + "T23:59:59")
 
@@ -80,12 +153,265 @@ def get_summary_report(from_date: Optional[str] = None, to_date: Optional[str] =
     }
 
 
+
+
+@router.get("/operations")
+def get_operations_report(from_date: Optional[str] = None, to_date: Optional[str] = None,
+                          db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """Owner-grade operational report.
+
+    Highlights the controls a lodge owner needs every day: overdue stays, due
+    checkouts, blocked/maintenance rooms, signature/ID compliance, foreign guest
+    Form C status, payment mix, ADR and RevPAR.
+    """
+    from sqlalchemy import case
+
+    if not from_date:
+        from_dt = now_ist() - timedelta(days=30)
+    else:
+        from_dt = datetime.fromisoformat(from_date)
+    if not to_date:
+        to_dt = now_ist()
+    else:
+        to_dt = datetime.fromisoformat(to_date + "T23:59:59")
+
+    today = today_ist()
+    now = now_ist()
+    today_start = datetime.combine(today, datetime.min.time())
+    today_end = datetime.combine(today, datetime.max.time())
+
+    active_q = db.query(Checkin).filter(Checkin.status == CheckinStatus.active)
+    period_checkins_q = db.query(Checkin).filter(
+        Checkin.checkin_datetime >= from_dt,
+        Checkin.checkin_datetime <= to_dt,
+    )
+    invoices_q = db.query(Invoice).filter(
+        Invoice.created_at >= from_dt,
+        Invoice.created_at <= to_dt,
+    )
+
+    total_rooms = db.query(Room).filter(Room.is_active == True).count()
+    active_stays = active_q.count()
+    overdue = active_q.filter(Checkin.expected_checkout < now, Checkin.expected_checkout.isnot(None)).count()
+    due_today = active_q.filter(Checkin.expected_checkout >= today_start, Checkin.expected_checkout <= today_end).count()
+    missing_signatures = active_q.filter(Checkin.customer_signature_path.is_(None)).count()
+    missing_id_files = active_q.join(Customer).filter(Customer.id_proof_path.is_(None)).count()
+    form_c_pending = active_q.filter(Checkin.form_c_required == True, Checkin.form_c_status != "submitted").count()
+
+    blocked_rooms = db.query(Room).filter(Room.is_active == True, Room.status == RoomStatus.blocked).count()
+    maintenance_rooms = db.query(Room).filter(Room.is_active == True, Room.status == RoomStatus.maintenance).count()
+    dirty_rooms = db.query(Room).filter(Room.is_active == True, Room.housekeeping_clean == False).count()
+
+    invoices = invoices_q.all()
+    revenue_total = sum(float(i.total_amount or 0) for i in invoices)
+    gst_total = sum(float(i.gst_amount or 0) for i in invoices)
+    discount_total = sum(float(i.discount or 0) for i in invoices)
+    payment_mix = {mode: {"count": 0, "amount": 0.0} for mode in PAYMENT_ORDER}
+    for inv in invoices:
+        pm = _canon_payment_mode(inv.payment_mode)
+        payment_mix.setdefault(pm, {"count": 0, "amount": 0.0})
+        payment_mix[pm]["count"] += 1
+        payment_mix[pm]["amount"] += float(inv.total_amount or 0)
+
+    checked_out_stays = period_checkins_q.filter(Checkin.status == CheckinStatus.checked_out).all()
+    room_nights = sum(int(ch.total_nights or 0) for ch in checked_out_stays)
+    room_charges = sum(float((ch.tariff_per_night or 0)) * int(ch.total_nights or 0) for ch in checked_out_stays)
+    days = max(1, (to_dt.date() - from_dt.date()).days + 1)
+    adr = (room_charges / room_nights) if room_nights else 0
+    revpar = (revenue_total / (total_rooms * days)) if total_rooms else 0
+
+    compliance_score = 100
+    if active_stays:
+        compliance_score -= round((missing_signatures / active_stays) * 35)
+        compliance_score -= round((missing_id_files / active_stays) * 35)
+        compliance_score -= round((form_c_pending / max(1, active_stays)) * 20)
+    if overdue:
+        compliance_score -= min(10, overdue * 2)
+    compliance_score = max(0, min(100, compliance_score))
+
+    top_rooms = (db.query(Room.room_number, func.sum(Invoice.total_amount).label("revenue"), func.count(Invoice.invoice_id).label("bills"))
+                   .join(Invoice, Invoice.room_id == Room.room_id)
+                   .filter(Invoice.created_at >= from_dt, Invoice.created_at <= to_dt)
+                   .group_by(Room.room_number)
+                   .order_by(func.sum(Invoice.total_amount).desc())
+                   .limit(5).all())
+
+    signature_staff_rows = (
+        db.query(User.full_name, User.username, func.count(Checkin.checkin_id).label("signatures"))
+          .join(Checkin, Checkin.signature_captured_by == User.user_id)
+          .filter(Checkin.signature_captured_at >= from_dt, Checkin.signature_captured_at <= to_dt)
+          .group_by(User.user_id, User.full_name, User.username)
+          .order_by(func.count(Checkin.checkin_id).desc())
+          .all()
+    )
+
+    return {
+        "range": {"from": from_dt.date().isoformat(), "to": to_dt.date().isoformat(), "days": days},
+        "operational_kpis": {
+            "active_stays": active_stays,
+            "due_today": due_today,
+            "overdue": overdue,
+            "blocked_rooms": blocked_rooms,
+            "maintenance_rooms": maintenance_rooms,
+            "dirty_rooms": dirty_rooms,
+            "missing_signatures": missing_signatures,
+            "missing_id_files": missing_id_files,
+            "form_c_pending": form_c_pending,
+            "compliance_score": compliance_score,
+        },
+        "financial_kpis": {
+            "revenue_total": round(revenue_total, 2),
+            "gst_total": round(gst_total, 2),
+            "discount_total": round(discount_total, 2),
+            "adr": round(adr, 2),
+            "revpar": round(revpar, 2),
+            "room_nights": int(room_nights),
+        },
+        "payment_mix": [
+            {
+                "payment_mode": k,
+                "label": _payment_label(k),
+                "count": v["count"],
+                "amount": round(v["amount"], 2),
+                "share_pct": round((v["amount"] / revenue_total * 100) if revenue_total else 0, 1),
+                "avg_ticket": round((v["amount"] / v["count"]) if v["count"] else 0, 2),
+            }
+            for k, v in sorted(payment_mix.items(), key=lambda item: item[1]["amount"], reverse=True)
+            if v["count"] or v["amount"]
+        ],
+        "top_rooms": [
+            {"room_number": r.room_number, "revenue": float(r.revenue or 0), "bills": int(r.bills or 0)}
+            for r in top_rooms
+        ],
+        "signature_capture_by_staff": [
+            {"staff_name": row.full_name, "username": row.username, "signatures": int(row.signatures or 0)}
+            for row in signature_staff_rows
+        ],
+        "attention_items": [item for item in [
+            {"severity": "high", "label": "Overdue checkouts", "count": overdue} if overdue else None,
+            {"severity": "high", "label": "Form C pending", "count": form_c_pending} if form_c_pending else None,
+            {"severity": "medium", "label": "Missing guest signatures", "count": missing_signatures} if missing_signatures else None,
+            {"severity": "medium", "label": "Missing ID proofs", "count": missing_id_files} if missing_id_files else None,
+            {"severity": "medium", "label": "Maintenance rooms", "count": maintenance_rooms} if maintenance_rooms else None,
+            {"severity": "low", "label": "Dirty rooms", "count": dirty_rooms} if dirty_rooms else None,
+        ] if item],
+    }
+
+
+@router.get("/payment-methods")
+def get_payment_methods_report(
+    period: str = Query("month", description="today | week | month | year | last_year | last_years | custom"),
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    bucket: str = Query("auto", description="day | week | month | year | auto"),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Detailed payment collection analytics for owner reports.
+
+    Separates India payment rails (PhonePe/GPay/Paytm/UPI) instead of merging
+    them, returns graph-ready trend rows, and provides staff/signature audit
+    context for secure reception operations.
+    """
+    from_dt, to_dt = _period_window(period, from_date, to_date)
+    if bucket == "auto":
+        days = max(1, (to_dt.date() - from_dt.date()).days + 1)
+        if days <= 45:
+            bucket = "day"
+        elif days <= 120:
+            bucket = "week"
+        elif days <= 900:
+            bucket = "month"
+        else:
+            bucket = "year"
+    if bucket not in {"day", "week", "month", "year"}:
+        bucket = "day"
+
+    invoices = (db.query(Invoice)
+                  .filter(Invoice.created_at >= from_dt, Invoice.created_at <= to_dt)
+                  .order_by(Invoice.created_at.asc())
+                  .all())
+
+    totals = {mode: {"payment_mode": mode, "label": _payment_label(mode), "count": 0, "amount": 0.0} for mode in PAYMENT_ORDER}
+    trend = {}
+    collection_rows = []
+    for inv in invoices:
+        mode = _canon_payment_mode(inv.payment_mode)
+        amount = float(inv.total_amount or 0)
+        totals.setdefault(mode, {"payment_mode": mode, "label": _payment_label(mode), "count": 0, "amount": 0.0})
+        totals[mode]["count"] += 1
+        totals[mode]["amount"] += amount
+        label = _bucket_label(inv.created_at, bucket)
+        row = trend.setdefault(label, {"period": label, "total": 0.0, **{m: 0.0 for m in PAYMENT_ORDER}})
+        row[mode] = round(float(row.get(mode, 0)) + amount, 2)
+        row["total"] = round(float(row.get("total", 0)) + amount, 2)
+        collection_rows.append({
+            "invoice_number": inv.invoice_number,
+            "date": inv.created_at.isoformat() if inv.created_at else None,
+            "customer_name": f"{inv.customer.first_name} {inv.customer.last_name}" if inv.customer else "",
+            "room_number": inv.room.room_number if inv.room else "",
+            "payment_mode": mode,
+            "payment_label": _payment_label(mode),
+            "amount": round(amount, 2),
+        })
+
+    grand_total = sum(v["amount"] for v in totals.values())
+    total_bills = sum(v["count"] for v in totals.values())
+    digital_total = sum(v["amount"] for k, v in totals.items() if k in DIGITAL_PAYMENT_MODES)
+    cash_total = totals.get("cash", {}).get("amount", 0.0)
+
+    by_method = []
+    for mode in PAYMENT_ORDER:
+        v = totals.get(mode, {"count": 0, "amount": 0.0})
+        by_method.append({
+            "payment_mode": mode,
+            "label": _payment_label(mode),
+            "count": int(v["count"]),
+            "amount": round(float(v["amount"]), 2),
+            "share_pct": round((float(v["amount"]) / grand_total * 100) if grand_total else 0, 1),
+            "avg_ticket": round((float(v["amount"]) / v["count"]) if v["count"] else 0, 2),
+        })
+
+    signature_staff_rows = (
+        db.query(User.full_name, User.username, func.count(Checkin.checkin_id).label("signatures"))
+          .join(Checkin, Checkin.signature_captured_by == User.user_id)
+          .filter(Checkin.signature_captured_at >= from_dt, Checkin.signature_captured_at <= to_dt)
+          .group_by(User.user_id, User.full_name, User.username)
+          .order_by(func.count(Checkin.checkin_id).desc())
+          .all()
+    )
+
+    return {
+        "range": {
+            "period": period,
+            "from": from_dt.date().isoformat(),
+            "to": to_dt.date().isoformat(),
+            "bucket": bucket,
+        },
+        "summary": {
+            "total_collected": round(grand_total, 2),
+            "total_bills": int(total_bills),
+            "cash_total": round(cash_total, 2),
+            "digital_total": round(digital_total, 2),
+            "digital_share_pct": round((digital_total / grand_total * 100) if grand_total else 0, 1),
+            "avg_ticket": round((grand_total / total_bills) if total_bills else 0, 2),
+        },
+        "by_method": [m for m in by_method if m["count"] or m["amount"]],
+        "trend": [trend[k] for k in sorted(trend.keys())],
+        "collections": collection_rows[-200:],
+        "signature_capture_by_staff": [
+            {"staff_name": row.full_name, "username": row.username, "signatures": int(row.signatures or 0)}
+            for row in signature_staff_rows
+        ],
+    }
+
+
 @router.get("/room-types")
 def get_room_type_stats(from_date: Optional[str] = None, to_date: Optional[str] = None,
                         db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    if not from_date: from_dt = datetime.now() - timedelta(days=30)
+    if not from_date: from_dt = now_ist() - timedelta(days=30)
     else: from_dt = datetime.fromisoformat(from_date)
-    if not to_date: to_dt = datetime.now()
+    if not to_date: to_dt = now_ist()
     else: to_dt = datetime.fromisoformat(to_date + "T23:59:59")
 
     stats = db.query(
@@ -115,14 +441,16 @@ def get_room_type_stats(from_date: Optional[str] = None, to_date: Optional[str] 
 
 @router.get("/dashboard")
 def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    today = date.today()
-    now = datetime.now()
+    today = today_ist()
+    now = now_ist()
 
     total_rooms = db.query(Room).filter(Room.is_active == True).count()
     available_rooms = db.query(Room).filter(
         Room.status == RoomStatus.available, Room.is_active == True
     ).count()
-    occupied_rooms = db.query(Checkin).filter(Checkin.status == CheckinStatus.active).count()
+    occupied_rooms = db.query(Room).filter(
+        Room.status == RoomStatus.occupied, Room.is_active == True
+    ).count()
     # Blocked / maintenance counts so the Dashboard matches the Room Management
     # legend instead of silently hiding those rooms.
     blocked_rooms = db.query(Room).filter(
@@ -152,19 +480,22 @@ def get_dashboard_data(db: Session = Depends(get_db), current_user=Depends(get_c
     # Canonical payment-mode buckets — anything unrecognised falls into "other".
     _pm_aliases = {
         "cash": "cash",
-        "upi": "upi",
+        "upi": "upi", "bhim": "upi",
+        "phonepe": "phonepe", "phone_pe": "phonepe", "phone_pay": "phonepe",
         "card": "card", "credit_card": "card", "debit_card": "card",
         "bank": "bank_transfer", "bank_transfer": "bank_transfer",
         "banktransfer": "bank_transfer", "neft": "bank_transfer",
         "imps": "bank_transfer", "rtgs": "bank_transfer",
+        "gpay": "gpay", "google_pay": "gpay",
+        "paytm": "paytm",
         "online": "online",
     }
     revenue_breakdown = {
-        "cash": 0.0, "upi": 0.0, "card": 0.0,
+        "cash": 0.0, "upi": 0.0, "phonepe": 0.0, "gpay": 0.0, "paytm": 0.0, "card": 0.0,
         "bank_transfer": 0.0, "online": 0.0, "other": 0.0,
     }
     for inv in today_invoices:
-        raw = (inv.payment_mode or "cash").strip().lower().replace(" ", "_")
+        raw = (inv.payment_mode or "cash").strip().lower().replace(" ", "_").replace("-", "_")
         bucket = _pm_aliases.get(raw, "other")
         revenue_breakdown[bucket] += float(inv.total_amount or 0)
     # Overdue = active stays whose expected checkout *time* has passed.
@@ -266,9 +597,9 @@ def occupancy_report(from_date: Optional[str] = None, to_date: Optional[str] = N
     total_nights = sum(ch.total_nights or 0 for ch in checkins)
     avg_stay = total_nights / total_checkins if total_checkins else 0
 
-    if not from_date: from_dt = datetime.now() - timedelta(days=30)
+    if not from_date: from_dt = now_ist() - timedelta(days=30)
     else: from_dt = datetime.fromisoformat(from_date)
-    if not to_date: to_dt = datetime.now()
+    if not to_date: to_dt = now_ist()
     else: to_dt = datetime.fromisoformat(to_date + "T23:59:59")
 
     by_room_type = {}
@@ -330,7 +661,7 @@ def revenue_report(from_date: Optional[str] = None, to_date: Optional[str] = Non
 
 @router.get("/outstanding")
 def outstanding_dues(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    now = datetime.now()
+    now = now_ist()
     today = now.date()
     overdue = db.query(Checkin).filter(
         Checkin.status == CheckinStatus.active,
@@ -430,7 +761,52 @@ def export_report(
             ws.cell(row=row_idx, column=7, value=float(inv.gst_amount or 0))
             ws.cell(row=row_idx, column=8, value=float(inv.discount or 0))
             ws.cell(row=row_idx, column=9, value=float(inv.total_amount))
-            ws.cell(row=row_idx, column=10, value=inv.payment_mode or "")
+            ws.cell(row=row_idx, column=10, value=_payment_label(_canon_payment_mode(inv.payment_mode)))
+
+    elif report == "payments":
+        ws.title = "Payment Collections"
+        headers = ["Invoice No", "Date", "Customer", "Room", "Payment Method", "Amount"]
+        for col, h in enumerate(headers, 1):
+            cell = ws.cell(row=1, column=col, value=h)
+            cell.font = header_font
+            cell.fill = header_fill
+
+        q = db.query(Invoice)
+        if from_date:
+            q = q.filter(Invoice.created_at >= datetime.fromisoformat(from_date))
+        if to_date:
+            q = q.filter(Invoice.created_at <= datetime.fromisoformat(to_date + "T23:59:59"))
+        invoices = q.order_by(Invoice.created_at.desc()).all()
+        totals = {mode: {"count": 0, "amount": 0.0} for mode in PAYMENT_ORDER}
+        for row_idx, inv in enumerate(invoices, 2):
+            mode = _canon_payment_mode(inv.payment_mode)
+            amount = float(inv.total_amount or 0)
+            totals.setdefault(mode, {"count": 0, "amount": 0.0})
+            totals[mode]["count"] += 1
+            totals[mode]["amount"] += amount
+            ws.cell(row=row_idx, column=1, value=inv.invoice_number)
+            ws.cell(row=row_idx, column=2, value=inv.created_at.strftime("%d/%m/%Y %H:%M") if inv.created_at else "")
+            ws.cell(row=row_idx, column=3, value=f"{inv.customer.first_name} {inv.customer.last_name}" if inv.customer else "")
+            ws.cell(row=row_idx, column=4, value=inv.room.room_number if inv.room else "")
+            ws.cell(row=row_idx, column=5, value=_payment_label(mode))
+            ws.cell(row=row_idx, column=6, value=amount)
+
+        ws2 = wb.create_sheet("Payment Summary")
+        headers2 = ["Payment Method", "Bills", "Amount", "Share %", "Avg Ticket"]
+        for col, h in enumerate(headers2, 1):
+            cell = ws2.cell(row=1, column=col, value=h)
+            cell.font = header_font
+            cell.fill = header_fill
+        grand_total = sum(v["amount"] for v in totals.values())
+        for row_idx, mode in enumerate(PAYMENT_ORDER, 2):
+            v = totals.get(mode, {"count": 0, "amount": 0.0})
+            if not v["count"] and not v["amount"]:
+                continue
+            ws2.cell(row=row_idx, column=1, value=_payment_label(mode))
+            ws2.cell(row=row_idx, column=2, value=int(v["count"]))
+            ws2.cell(row=row_idx, column=3, value=round(float(v["amount"]), 2))
+            ws2.cell(row=row_idx, column=4, value=round((float(v["amount"]) / grand_total * 100) if grand_total else 0, 1))
+            ws2.cell(row=row_idx, column=5, value=round((float(v["amount"]) / v["count"]) if v["count"] else 0, 2))
 
     elif report == "customers":
         ws.title = "Customers"
@@ -463,7 +839,7 @@ def export_report(
     wb.save(stream)
     stream.seek(0)
 
-    filename = f"{report}_report_{date.today().isoformat()}.xlsx"
+    filename = f"{report}_report_{today_ist().isoformat()}.xlsx"
     return Response(
         content=stream.read(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -549,6 +925,25 @@ def generate_pdf_report(report: str, from_date: Optional[str], to_date: Optional
                 inv.payment_mode or ""
             ])
 
+    elif report == "payments":
+        data.append(["Invoice", "Date", "Customer", "Room", "Method", "Amount"])
+        col_widths = [35*mm, 35*mm, 55*mm, 20*mm, 35*mm, 30*mm]
+        q = db.query(Invoice)
+        if from_date:
+            q = q.filter(Invoice.created_at >= datetime.fromisoformat(from_date))
+        if to_date:
+            q = q.filter(Invoice.created_at <= datetime.fromisoformat(to_date + "T23:59:59"))
+        for inv in q.order_by(Invoice.created_at.desc()).all():
+            mode = _canon_payment_mode(inv.payment_mode)
+            data.append([
+                inv.invoice_number,
+                inv.created_at.strftime("%d/%m/%Y") if inv.created_at else "",
+                f"{inv.customer.first_name} {inv.customer.last_name}" if inv.customer else "",
+                inv.room.room_number if inv.room else "",
+                _payment_label(mode),
+                f"{float(inv.total_amount or 0):.2f}",
+            ])
+
     elif report == "customers":
         data.append(["ID", "Name", "Phone", "Email", "ID Type", "Nationality", "Visits", "VIP", "Registered"])
         col_widths = [15*mm, 45*mm, 30*mm, 45*mm, 30*mm, 30*mm, 15*mm, 15*mm, 30*mm]
@@ -585,7 +980,7 @@ def generate_pdf_report(report: str, from_date: Optional[str], to_date: Optional
     doc.build(story)
     buf.seek(0)
     
-    filename = f"{report}_report_{date.today().isoformat()}.pdf"
+    filename = f"{report}_report_{today_ist().isoformat()}.pdf"
     return Response(
         content=buf.read(),
         media_type="application/pdf",

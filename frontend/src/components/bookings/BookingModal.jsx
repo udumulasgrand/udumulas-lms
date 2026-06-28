@@ -24,7 +24,10 @@ const ROOM_TYPES = [
 const PAYMENT_MODES = [
   { value: 'cash', label: 'Cash' },
   { value: 'card', label: 'Card' },
-  { value: 'upi', label: 'UPI / PhonePe' },
+  { value: 'upi', label: 'UPI / QR' },
+  { value: 'phonepe', label: 'PhonePe' },
+  { value: 'gpay', label: 'GPay' },
+  { value: 'paytm', label: 'Paytm' },
   { value: 'online', label: 'Online Transfer' },
 ]
 
@@ -239,11 +242,11 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 flex items-center justify-center z-[80] p-4 backdrop-blur-sm"
+      className="modal-backdrop"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-        <div className="bg-navy p-6 text-white flex justify-between items-center">
+      <div className="modal-box modal-box-lg">
+        <div className="modal-header bg-navy text-white">
           <div>
             <h3 className="text-xl font-bold font-playfair text-gold">
               {isEdit ? `Edit Booking ${booking.booking_ref}` : 'New Advance Booking'}
@@ -253,16 +256,16 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
-            className="hover:bg-white/10 p-2 rounded-full transition-colors">
+            className="modal-close-btn">
             <X size={20} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-8 space-y-5 max-h-[72vh] overflow-y-auto custom-scrollbar">
+        <form onSubmit={handleSubmit} className="modal-body space-y-5 custom-scrollbar">
 
           {/* Search existing guest — by phone or name */}
           {!returningGuest && (
-            <div className="relative">
+            <div className="relative z-20">
               <label className={labelCls}>
                 Search Guest <span className="text-gray-300 font-normal normal-case">(type phone or name — min 3 chars)</span>
               </label>
@@ -279,7 +282,7 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
               </div>
 
               {suggestions.length > 0 && (
-                <div className="absolute z-30 w-full bg-white border border-gray-200 rounded-lg shadow-xl mt-1 overflow-hidden max-h-72 overflow-y-auto">
+                <div className="absolute z-[130] w-full bg-white border border-gray-200 rounded-xl shadow-2xl mt-1 overflow-hidden max-h-72 overflow-y-auto">
                   {suggestions.map(s => (
                     <button key={s.customer_id} type="button"
                       className={`w-full text-left px-4 py-3 hover:bg-amber-50 transition-colors border-b border-gray-50 last:border-0 ${s.blacklisted ? 'bg-red-50/50' : ''}`}
@@ -354,7 +357,7 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
           ) : (
             <div className="space-y-4">
               {/* First Name / Last Name */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className={labelCls}>First Name *</label>
                   <div className="relative mt-1">
@@ -390,7 +393,7 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
               </div>
 
               {/* ID Proof */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className={labelCls}>ID Type</label>
                   <select className={`${inputCls} mt-1`}
@@ -423,7 +426,7 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
               </div>
 
               {/* Gender + Nationality */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className={labelCls}>Gender</label>
                   <select className={`${inputCls} mt-1`} value={form.gender}
@@ -455,7 +458,7 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
           <div className="border-t border-gray-100 pt-5">
             <h4 className="text-xs font-bold text-navy uppercase tracking-wider mb-4">Reservation Details</h4>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className={labelCls}>Check-in Date *</label>
                 <input type="date" required min={isEdit ? undefined : todayStr}
@@ -521,7 +524,7 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
                 <div>
                   <label className={labelCls}>Adults</label>
                   <input type="number" min={1}
@@ -543,7 +546,7 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
           {/* Advance / Payment */}
           <div className="border-t border-gray-100 pt-5">
             <h4 className="text-xs font-bold text-navy uppercase tracking-wider mb-4">Advance Payment</h4>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className={labelCls}>Advance Amount (₹)</label>
                 <div className="relative mt-1">
@@ -600,7 +603,7 @@ export default function BookingModal({ booking, onClose, onSuccess }) {
             </div>
           </div>
 
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button type="button" onClick={onClose}
               className="flex-1 py-3 border border-gray-200 rounded-xl text-gray-600 font-bold hover:bg-gray-50 transition-all">
               Cancel

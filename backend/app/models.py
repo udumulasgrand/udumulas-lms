@@ -34,6 +34,9 @@ class PaymentMode(str, enum.Enum):
     cash = "cash"
     card = "card"
     upi = "upi"
+    phonepe = "phonepe"
+    gpay = "gpay"
+    paytm = "paytm"
     online = "online"
 
 
@@ -131,6 +134,7 @@ class User(Base):
 
     checkins_done = relationship("Checkin", foreign_keys="Checkin.checked_in_by", back_populates="checkin_staff")
     checkouts_done = relationship("Checkin", foreign_keys="Checkin.checked_out_by", back_populates="checkout_staff")
+    signatures_captured = relationship("Checkin", foreign_keys="Checkin.signature_captured_by", back_populates="signature_staff")
 
 
 class Customer(Base):
@@ -226,6 +230,23 @@ class Checkin(Base):
     # extended time itself is stored in `expected_checkout` (updated in place).
     late_checkout_fee = Column(Numeric(10, 2), default=0)
     late_checkout_notes = Column(Text, nullable=True)
+
+    # ── Guest verification / India lodge register controls ────────────────
+    # Captures the guest's acknowledgement at check-in. The image is stored on
+    # disk under uploads/signatures and referenced here; we do not keep large
+    # base64 blobs in the DB. These fields support a more professional guest
+    # register and safer customer-facing process.
+    customer_signature_path = Column(String(255), nullable=True)
+    signature_captured_at = Column(DateTime, nullable=True)
+    signature_captured_by = Column(Integer, ForeignKey("users.user_id"), nullable=True)
+    house_rules_accepted = Column(Boolean, default=False)
+    verification_notes = Column(Text, nullable=True)
+    vehicle_number = Column(String(20), nullable=True)
+    purpose_of_visit = Column(String(100), nullable=True)
+    foreign_guest_flag = Column(Boolean, default=False)
+    form_c_required = Column(Boolean, default=False)
+    form_c_status = Column(String(20), default="not_required")  # not_required | pending | submitted
+
     status = Column(String(20), default="active")
     special_notes = Column(Text)
     sms_alert_preference = Column(String(3), default="yes")
@@ -238,6 +259,7 @@ class Checkin(Base):
     booking = relationship("Booking", back_populates="checkin", foreign_keys=[booking_id])
     checkin_staff = relationship("User", foreign_keys=[checked_in_by], back_populates="checkins_done")
     checkout_staff = relationship("User", foreign_keys=[checked_out_by], back_populates="checkouts_done")
+    signature_staff = relationship("User", foreign_keys=[signature_captured_by], back_populates="signatures_captured")
     invoice = relationship("Invoice", back_populates="checkin", uselist=False)
     alerts = relationship("Alert", back_populates="checkin")
 

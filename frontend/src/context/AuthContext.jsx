@@ -36,7 +36,14 @@ export function AuthProvider({ children }) {
   const login = async (username, password) => {
     const res = await authAPI.login({ username, password })
     if (res.data?.requires_2fa) {
-      return { requires2fa: true, otpMode: res.data.otp_mode, username, smsStatus: res.data.sms_status }
+      return {
+        requires2fa: true,
+        otpMode: res.data.otp_mode,
+        username,
+        smsStatus: res.data.sms_status,
+        remoteAccess: !!res.data.remote_access,
+        message: res.data.message,
+      }
     }
     persistSession(res.data)
     return { requires2fa: false, user: res.data.user }

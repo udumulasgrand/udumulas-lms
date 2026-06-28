@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { checkinsAPI, customersAPI, roomsAPI, bookingsAPI } from '../../services/api'
+import { checkinsAPI, customersAPI, roomsAPI, bookingsAPI, openProtectedFile } from '../../services/api'
 import { toast } from 'react-toastify'
 import { X, Upload, Star, Plus, Trash2, Edit2, Ban, ShieldCheck } from 'lucide-react'
 import { useSettings } from '../../context/SettingsContext'
 import {
   formatDateTime,
-  toDateTimeLocalInput,
+  addMillisecondsToDateTimeLocal,
   defaultCheckinDatetime,
   defaultExpectedCheckout,
   nightsBetween,
@@ -30,6 +30,30 @@ const TARIFF_KEY_BY_TYPE = {
   house:     'tariff_house',
 }
 
+const GUEST_COUNTS = [1, 2, 3, 4, 5, 6]
+
+const PAYMENT_MODES = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'card', label: 'Card' },
+  { value: 'upi', label: 'UPI / QR' },
+  { value: 'phonepe', label: 'PhonePe' },
+  { value: 'gpay', label: 'GPay' },
+  { value: 'paytm', label: 'Paytm' },
+  { value: 'online', label: 'Online Transfer' },
+]
+
+function paymentLabel(value) {
+  return PAYMENT_MODES.find(m => m.value === value)?.label || value || 'Cash'
+}
+
+function digitalPaymentTarget(value, settings = {}) {
+  if (value === 'gpay') return settings.gpay_number || settings.upi_id || ''
+  if (value === 'phonepe') return settings.phonepe_number || settings.upi_id || ''
+  if (value === 'paytm') return settings.paytm_number || settings.upi_id || ''
+  if (value === 'upi' || value === 'online') return settings.upi_id || settings.phonepe_number || settings.gpay_number || settings.paytm_number || ''
+  return ''
+}
+
 /**
  * Resolve the *default* rent for a given room. If admin has just changed the
  * tariff in Settings, we honour that immediately — even before the rooms list
@@ -41,6 +65,99 @@ function defaultRentFor(room, settings) {
   const fromSettings = settingKey ? parseFloat(settings?.[settingKey]) : NaN
   if (!Number.isNaN(fromSettings) && fromSettings > 0) return fromSettings
   return parseFloat(room.base_tariff) || 0
+}
+
+function isIndianNationality(value) {
+  return ['indian', 'india', 'in', 'bharat'].includes(String(value || 'Indian').trim().toLowerCase())
+}
+
+function SignaturePad({ value, onChange, error }) {
+  const canvasRef = useRef(null)
+  const drawingRef = useRef(false)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const rect = canvas.getBoundingClientRect()
+    const ratio = window.devicePixelRatio || 1
+    canvas.width = Math.max(1, Math.floor(rect.width * ratio))
+    canvas.height = Math.max(1, Math.floor(rect.height * ratio))
+    const ctx = canvas.getContext('2d')
+    ctx.scale(ratio, ratio)
+    ctx.lineWidth = 2.2
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = '#111827'
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, rect.width, rect.height)
+  }, [])
+
+  const point = (e) => {
+    const canvas = canvasRef.current
+    const rect = canvas.getBoundingClientRect()
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+  }
+
+  const start = (e) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    e.preventDefault()
+    canvas.setPointerCapture?.(e.pointerId)
+    drawingRef.current = true
+    const ctx = canvas.getContext('2d')
+    const p = point(e)
+    ctx.beginPath()
+    ctx.moveTo(p.x, p.y)
+  }
+
+  const move = (e) => {
+    if (!drawingRef.current) return
+    e.preventDefault()
+    const canvas = canvasRef.current
+    const ctx = canvas.getContext('2d')
+    const p = point(e)
+    ctx.lineTo(p.x, p.y)
+    ctx.stroke()
+  }
+
+  const end = (e) => {
+    if (!drawingRef.current) return
+    e?.preventDefault?.()
+    drawingRef.current = false
+    const canvas = canvasRef.current
+    onChange(canvas.toDataURL('image/png'))
+  }
+
+  const clear = () => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    const rect = canvas.getBoundingClientRect()
+    ctx.clearRect(0, 0, rect.width, rect.height)
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, rect.width, rect.height)
+    onChange('')
+  }
+
+  return (
+    <div>
+      <div className={`rounded-xl border-2 bg-white overflow-hidden ${error ? 'border-red-400' : value ? 'border-green-300' : 'border-gray-200'}`}>
+        <canvas
+          ref={canvasRef}
+          className="w-full h-32 cursor-crosshair touch-none"
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={end}
+          onPointerCancel={end}
+        />
+        <div className="flex items-center justify-between border-t border-gray-100 px-3 py-2 bg-gray-50">
+          <span className="text-[10px] text-gray-500 font-semibold uppercase">Guest signature pad</span>
+          <button type="button" onClick={clear} className="text-xs font-semibold text-navy hover:underline">Clear</button>
+        </div>
+      </div>
+      {error && <p className="text-red-500 text-xs mt-1">{error}</p>}
+    </div>
+  )
 }
 
 export default function CheckinModal({ room, customer: initialCustomer, bookingPrefill, onClose, onSuccess }) {
@@ -70,10 +187,15 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
     nationality: 'Indian', gender: '',
     sms_alert_preference: 'yes',
     payment_mode: 'cash',
+    vehicle_number: '',
+    purpose_of_visit: 'Temple visit',
+    house_rules_accepted: false,
+    form_c_status: 'not_required',
   })
 
   const [step, setStep] = useState('form')
   const [idFile, setIdFile] = useState(null)
+  const [signatureData, setSignatureData] = useState('')
   const [loading, setLoading] = useState(false)
   const [searching, setSearching] = useState(false)
   const [suggestions, setSuggestions] = useState([])
@@ -118,7 +240,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
       last_name: (b.guest_name || '').split(' ').slice(1).join(' ') || '',
       phone: b.guest_phone || '',
       email: b.guest_email || '',
-      members_count: Math.max(1, (b.adults || 1) + (b.children || 0)),
+      members_count: Math.min(6, Math.max(1, (b.adults || 1) + (b.children || 0))),
       special_notes: b.special_requests || '',
       payment_mode: b.advance_payment_mode || 'cash',
     }))
@@ -234,11 +356,11 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
 
   // ── Dirty-state for "discard?" prompt ───────────────────────────────
   const isFormDirty = () => {
-    if (returningGuest) return idFile || selectedRooms.some(r => r.room_id || r.tariff_per_night)
+    if (returningGuest) return idFile || signatureData || selectedRooms.some(r => r.room_id || r.tariff_per_night)
     return Boolean(
       form.first_name || form.last_name || form.phone ||
       form.email || form.address || form.id_number ||
-      form.special_notes || idFile ||
+      form.special_notes || signatureData || idFile ||
       selectedRooms.some(r => r.room_id || r.tariff_per_night)
     )
   }
@@ -258,22 +380,17 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
       let nextCheckout = currentCheckout;
       
       if (currentCheckin && currentCheckout) {
-        const msDiff = new Date(currentCheckout) - new Date(currentCheckin);
+        const msDiff = hoursBetween(currentCheckin, currentCheckout) * 3600000;
         if (msDiff > 0) {
-          // Maintain the same duration
-          const newCheckoutDate = new Date(new Date(newCheckin).getTime() + msDiff);
-          nextCheckout = toDateTimeLocalInput(newCheckoutDate);
+          // Maintain the same duration using plain IST datetime arithmetic.
+          nextCheckout = addMillisecondsToDateTimeLocal(newCheckin, msDiff);
         } else {
-          // If previous was invalid or 0, set to +24h
-          const d = new Date(newCheckin);
-          d.setDate(d.getDate() + 1);
-          nextCheckout = toDateTimeLocalInput(d);
+          // If previous was invalid or 0, set to +24h.
+          nextCheckout = addMillisecondsToDateTimeLocal(newCheckin, 24 * 60 * 60 * 1000);
         }
       } else {
-        // Fallback
-        const d = new Date(newCheckin);
-        d.setDate(d.getDate() + 1);
-        nextCheckout = toDateTimeLocalInput(d);
+        // Fallback: 24-hour lodge stay.
+        nextCheckout = addMillisecondsToDateTimeLocal(newCheckin, 24 * 60 * 60 * 1000);
       }
       
       return {
@@ -290,7 +407,9 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
     if (!form.first_name || form.first_name.length < 2) errs.first_name = 'Min 2 characters'
     if (!form.last_name  || form.last_name.length  < 2) errs.last_name  = 'Min 2 characters'
     if (!/^\d{10}$/.test(form.phone))                   errs.phone      = 'Must be 10 digits'
+    const foreignGuest = !isIndianNationality(form.nationality)
     if (!form.id_type)   errs.id_type   = 'Select ID type'
+    if (foreignGuest && form.id_type !== 'passport') errs.id_type = 'Foreign guest ID should be Passport'
     if (!form.id_number) errs.id_number = 'ID number required'
     else {
       const def = ID_TYPES.find(t => t.value === form.id_type)
@@ -304,6 +423,12 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
       errs.expected_checkout = 'Checkout must be at least 1 hour after check-in'
     }
     if (form.members_count < 1) errs.members_count = 'At least 1 member'
+    if (form.members_count > 6) errs.members_count = 'Maximum 6 guests allowed'
+    if (!form.purpose_of_visit) errs.purpose_of_visit = 'Purpose is required'
+    if (!form.house_rules_accepted) errs.house_rules_accepted = 'Guest must accept declaration'
+    if ((settings?.guest_signature_required ?? 'true') !== 'false' && !signatureData) {
+      errs.guest_signature = 'Guest signature is mandatory'
+    }
 
     // Room rows
     if (!selectedRooms.length) {
@@ -372,6 +497,9 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
       }
 
       if (idFile) fd.append('id_proof', idFile)
+      if (signatureData) fd.append('guest_signature', signatureData)
+      fd.set('house_rules_accepted', form.house_rules_accepted ? 'true' : 'false')
+      fd.set('form_c_status', !isIndianNationality(form.nationality) ? (form.form_c_status || 'pending') : 'not_required')
 
       const res = await checkinsAPI.create(fd)
       const count = res?.data?.count ?? roomsPayload.length
@@ -419,6 +547,12 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
     selectedRooms.reduce((s, r) => s + (parseFloat(r.tariff_per_night) || 0) * Math.max(1, computedNights), 0)
   ), [selectedRooms, computedNights])
 
+  const advanceAmount = Number(linkedBooking?.advance_amount || 0)
+  const totalPayableEstimate = Math.max(0, totalEstimate - advanceAmount)
+  const paymentTarget = digitalPaymentTarget(form.payment_mode, settings)
+  const isForeignGuest = !isIndianNationality(form.nationality)
+  const declarationText = settings?.guest_declaration_text || 'I confirm the guest details are correct, accept lodge rules, and agree to pay the displayed charges.'
+
   // Build the per-row room-options list. Same available list for every row,
   // but we hide rooms already picked in OTHER rows so user can't double-book.
   const roomOptionsFor = (idx) => {
@@ -436,9 +570,9 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
       className="modal-backdrop"
       onClick={(e) => e.target === e.currentTarget && attemptClose()}
     >
-      <div className="modal-box">
+      <div className="modal-box modal-box-xl">
         {/* Sticky header — close button always reachable */}
-        <div className="bg-navy p-6 flex items-center justify-between rounded-t-2xl sticky top-0 z-20">
+        <div className="modal-header bg-navy text-white">
           <div className="min-w-0">
             <h2 className="font-display text-xl text-gold font-bold">
               {step === 'form' ? 'New Check-in' : 'Review Check-in'}
@@ -456,13 +590,13 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
           </div>
           <button type="button" onClick={attemptClose} disabled={loading}
             aria-label="Close" title="Close (Esc)"
-            className="text-white/70 hover:text-white hover:bg-white/10 rounded-full p-1.5 disabled:opacity-50">
+            className="modal-close-btn text-white/70 hover:text-white disabled:opacity-50">
             <X size={20} />
           </button>
         </div>
 
         {step === 'form' ? (
-        <form onSubmit={handleReview} className="p-6 space-y-5">
+        <form onSubmit={handleReview} className="modal-body space-y-5">
 
           {/* Booking-linked banner — shown when checking in from a reservation */}
           {linkedBooking && (
@@ -498,7 +632,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
             {errors.phone && <p className="text-red-500 text-xs mt-1">{errors.phone}</p>}
 
             {suggestions.length > 0 && (
-              <div className="absolute z-30 w-full bg-white border border-gray-200 rounded-lg shadow-xl mt-1 overflow-hidden max-h-72 overflow-y-auto">
+              <div className="absolute z-[130] w-full bg-white border border-gray-200 rounded-xl shadow-2xl mt-1 overflow-hidden max-h-72 overflow-y-auto">
                 {suggestions.map(s => (
                   <button key={s.customer_id} type="button"
                     className={`w-full text-left px-4 py-3 hover:bg-amber-50 transition-colors border-b border-gray-50 last:border-0 ${s.blacklisted ? 'bg-red-50/50' : ''}`}
@@ -555,7 +689,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
           ) : (
             <>
               {/* Name */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
                 <div>
                   <label className="label">First Name *</label>
                   <input type="text" className={`input-field ${errors.first_name ? 'border-red-400' : ''}`}
@@ -580,7 +714,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
               </div>
 
               {/* ID Proof */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
                 <div>
                   <label className="label">ID Type *</label>
                   <select className={`input-field ${errors.id_type ? 'border-red-400' : ''}`}
@@ -609,7 +743,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
               </div>
 
               {/* Gender + Nationality */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
                 <div>
                   <label className="label">Gender</label>
                   <select className="input-field" value={form.gender}
@@ -623,7 +757,11 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
                 <div>
                   <label className="label">Nationality</label>
                   <input type="text" className="input-field" value={form.nationality}
-                    onChange={e => setForm({ ...form, nationality: e.target.value })} />
+                    onChange={e => {
+                      const nationality = e.target.value
+                      const foreign = !isIndianNationality(nationality)
+                      setForm({ ...form, nationality, id_type: foreign ? 'passport' : form.id_type, form_c_status: foreign ? 'pending' : 'not_required' })
+                    }} />
                 </div>
               </div>
 
@@ -659,8 +797,8 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
                 <ShieldCheck size={14} /> Previous ID on file — re-upload only if it needs replacing.
               </span>
               <span className="flex items-center gap-3">
-                <a href={`/uploads/${returningGuest.id_proof_path}`} target="_blank" rel="noopener noreferrer"
-                  className="text-navy font-semibold hover:underline">View</a>
+                <button type="button" onClick={() => openProtectedFile(returningGuest.id_proof_path)}
+                  className="text-navy font-semibold hover:underline">View</button>
                 <label className="text-navy font-semibold cursor-pointer hover:underline">
                   Replace
                   <input type="file" className="hidden" accept=".jpg,.jpeg,.png,.pdf"
@@ -724,7 +862,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
                   </select>
                   {errors[`room_${idx}`] && <p className="text-red-500 text-xs">{errors[`room_${idx}`]}</p>}
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] font-bold uppercase text-gray-500">Rent / night (₹) *</label>
                       <input type="number" min={0} step={1}
@@ -753,30 +891,46 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
             })}
 
             {selectedRooms.length > 0 && computedNights > 0 && (
-              <p className="text-[10px] text-gray-500 pt-1 border-t border-gray-200">
-                Estimated room charges: <strong>₹{totalEstimate.toLocaleString('en-IN')}</strong>
-                {' · '}Total deposit: <strong>₹{totalDeposit.toLocaleString('en-IN')}</strong>
-              </p>
+              <div className="pt-3 border-t border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                <div className="bg-white rounded-lg border border-gray-100 p-3">
+                  <p className="text-gray-500 font-semibold uppercase text-[10px]">Stay Amount</p>
+                  <p className="text-lg font-bold text-navy">₹{totalEstimate.toLocaleString('en-IN')}</p>
+                </div>
+                <div className="bg-white rounded-lg border border-gray-100 p-3">
+                  <p className="text-gray-500 font-semibold uppercase text-[10px]">Deposit</p>
+                  <p className="text-lg font-bold text-green-700">₹{totalDeposit.toLocaleString('en-IN')}</p>
+                </div>
+                <div className="bg-amber-50 rounded-lg border border-amber-200 p-3">
+                  <p className="text-amber-700 font-semibold uppercase text-[10px]">Total to be paid</p>
+                  <p className="text-lg font-bold text-amber-900">₹{totalPayableEstimate.toLocaleString('en-IN')}</p>
+                </div>
+              </div>
             )}
           </div>
 
           {/* ── Members + Dates ──────────────────────────────────────── */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 xs:grid-cols-2 gap-3">
             <div>
               <label className="label">No. of Guests *</label>
-              <input type="number" min={1} max={20} className="input-field" value={form.members_count}
-                onChange={e => setForm({ ...form, members_count: parseInt(e.target.value) || 1 })} />
+              <select className={`input-field ${errors.members_count ? 'border-red-400' : ''}`} value={form.members_count}
+                onChange={e => setForm({ ...form, members_count: parseInt(e.target.value, 10) || 1 })}>
+                {GUEST_COUNTS.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+              {errors.members_count && <p className="text-red-500 text-xs mt-1">{errors.members_count}</p>}
             </div>
             <div>
               <label className="label">Payment Method *</label>
               <select className="input-field" value={form.payment_mode}
                 onChange={e => setForm({ ...form, payment_mode: e.target.value })}>
-                <option value="cash">Cash</option>
-                <option value="card">Card</option>
-                <option value="upi">UPI / PhonePe</option>
-                <option value="online">Online Transfer</option>
+                {PAYMENT_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
               </select>
             </div>
+            {paymentTarget && (
+              <div className="col-span-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <span><strong>{paymentLabel(form.payment_mode)}</strong> collection target</span>
+                <span className="font-mono font-bold bg-white/70 rounded-lg px-2 py-1">{paymentTarget}</span>
+              </div>
+            )}
             <div>
               <label className="label">Check-in Date &amp; Time *</label>
               <input type="datetime-local" step="900"
@@ -805,6 +959,47 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
             </div>
           </div>
 
+          {/* ── Guest verification ───────────────────────────────────── */}
+          <div className="bg-amber-50 rounded-xl p-4 space-y-4 border border-amber-100">
+            <div>
+              <h4 className="font-semibold text-navy text-sm">🖊 Guest Verification & Declaration</h4>
+              <p className="text-xs text-gray-500 mt-0.5">Collect purpose, vehicle, declaration acceptance, and customer signature before assigning the room.</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label">Purpose of Visit *</label>
+                <select className={`input-field ${errors.purpose_of_visit ? 'border-red-400' : ''}`} value={form.purpose_of_visit}
+                  onChange={e => setForm({ ...form, purpose_of_visit: e.target.value })}>
+                  <option value="Temple visit">Temple visit</option>
+                  <option value="Family visit">Family visit</option>
+                  <option value="Business">Business</option>
+                  <option value="Tourism">Tourism</option>
+                  <option value="Other">Other</option>
+                </select>
+                {errors.purpose_of_visit && <p className="text-red-500 text-xs mt-1">{errors.purpose_of_visit}</p>}
+              </div>
+              <div>
+                <label className="label">Vehicle Number</label>
+                <input className="input-field uppercase" value={form.vehicle_number}
+                  onChange={e => setForm({ ...form, vehicle_number: e.target.value.toUpperCase() })}
+                  placeholder="AP39AB1234" />
+              </div>
+            </div>
+            {isForeignGuest && (
+              <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-800">
+                <p className="font-bold">Foreign guest compliance reminder</p>
+                <p className="mt-1">Passport ID is required and Form C should be submitted in the FRRO portal. This stay will be tracked as <strong>Form C pending</strong> until updated.</p>
+              </div>
+            )}
+            <label className={`flex items-start gap-3 rounded-xl border p-3 bg-white ${errors.house_rules_accepted ? 'border-red-300' : 'border-gray-100'}`}>
+              <input type="checkbox" className="mt-1" checked={!!form.house_rules_accepted}
+                onChange={e => setForm({ ...form, house_rules_accepted: e.target.checked })} />
+              <span className="text-xs text-gray-700 leading-5">{declarationText}</span>
+            </label>
+            {errors.house_rules_accepted && <p className="text-red-500 text-xs -mt-2">{errors.house_rules_accepted}</p>}
+            <SignaturePad value={signatureData} onChange={setSignatureData} error={errors.guest_signature} />
+          </div>
+
           {/* ── Alerts + Notes ──────────────────────────────────────── */}
           <div className="bg-blue-50 rounded-xl p-4 space-y-2">
             <h4 className="font-semibold text-navy text-sm">📱 Alert Preferences</h4>
@@ -826,7 +1021,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
               placeholder="Any special requests or notes…" />
           </div>
 
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col xs:flex-row gap-3 pt-2">
             <button type="button" onClick={attemptClose} className="btn-outline flex-1">Cancel</button>
             <button type="submit" className="btn-primary flex-1">Review Details ➔</button>
           </div>
@@ -836,7 +1031,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
         </form>
         ) : (
         // ── Preview / Review screen ─────────────────────────────────────
-        <div className="p-6 space-y-6">
+        <div className="modal-body space-y-6">
           <div className="bg-gray-50 rounded-xl p-5 border border-gray-100 space-y-4">
             <div>
               <p className="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-1">Guest</p>
@@ -845,6 +1040,22 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
                 {form.phone}{form.email ? ` · ${form.email}` : ''}
                 {' · '}{form.id_type.toUpperCase()} {form.id_number}
               </p>
+            </div>
+
+            <div className="pt-3 border-t border-gray-200 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <div>
+                <p className="text-xs text-gray-500">Purpose</p>
+                <p className="font-semibold text-navy">{form.purpose_of_visit || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Vehicle</p>
+                <p className="font-semibold text-navy">{form.vehicle_number || '—'}</p>
+              </div>
+              <div className="sm:col-span-2 flex flex-wrap gap-2">
+                <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-green-100 text-green-700">Declaration accepted</span>
+                {signatureData && <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-green-100 text-green-700">Signature captured</span>}
+                {isForeignGuest && <span className="text-[11px] font-bold px-2 py-1 rounded-full bg-red-100 text-red-700">Form C pending</span>}
+              </div>
             </div>
 
             <div className="pt-3 border-t border-gray-200">
@@ -874,7 +1085,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-gray-200">
+            <div className="grid grid-cols-1 xs:grid-cols-2 gap-4 pt-3 border-t border-gray-200">
               <div>
                 <p className="text-xs text-gray-500">Check-in</p>
                 <p className="text-sm font-semibold">{formatDateTime(form.checkin_datetime)}</p>
@@ -890,19 +1101,37 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
               <div>
                 <p className="text-xs text-gray-500">Total Deposit</p>
                 <p className="text-sm font-semibold text-green-700">
-                  ₹{totalDeposit.toLocaleString('en-IN')} <span className="text-gray-400 font-normal">({form.payment_mode})</span>
+                  ₹{totalDeposit.toLocaleString('en-IN')} <span className="text-gray-400 font-normal">({paymentLabel(form.payment_mode)})</span>
                 </p>
               </div>
-              <div className="col-span-2">
-                <p className="text-xs text-gray-500">Estimated room charges</p>
-                <p className="text-sm font-semibold">₹{totalEstimate.toLocaleString('en-IN')}</p>
+              <div className="col-span-2 rounded-xl bg-amber-50 border border-amber-200 p-4">
+                <div className="flex justify-between text-sm">
+                  <span className="text-amber-700">Stay amount</span>
+                  <span className="font-semibold text-amber-900">₹{totalEstimate.toLocaleString('en-IN')}</span>
+                </div>
+                {advanceAmount > 0 && (
+                  <div className="flex justify-between text-sm mt-1">
+                    <span className="text-green-700">− Advance paid</span>
+                    <span className="font-semibold text-green-700">− ₹{advanceAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                <div className="flex justify-between items-center mt-3 pt-3 border-t border-amber-200">
+                  <span className="text-xs text-amber-700 font-bold uppercase">Total amount to be paid</span>
+                  <span className="text-2xl font-bold text-amber-900">₹{totalPayableEstimate.toLocaleString('en-IN')}</span>
+                </div>
+                {paymentTarget && (
+                  <div className="mt-3 text-xs text-green-800 bg-green-100/70 border border-green-200 rounded-lg px-3 py-2 flex flex-col sm:flex-row sm:justify-between gap-1">
+                    <span>Collect via {paymentLabel(form.payment_mode)}</span>
+                    <span className="font-mono font-bold">{paymentTarget}</span>
+                  </div>
+                )}
               </div>
               {linkedBooking && linkedBooking.advance_amount > 0 && (
                 <div className="col-span-2">
                   <p className="text-xs text-gray-500">Advance already paid (credited at checkout)</p>
                   <p className="text-sm font-semibold text-green-700">
                     − ₹{Number(linkedBooking.advance_amount).toLocaleString('en-IN')}
-                    <span className="text-gray-400 font-normal"> ({linkedBooking.advance_payment_mode})</span>
+                    <span className="text-gray-400 font-normal"> ({paymentLabel(linkedBooking.advance_payment_mode)})</span>
                   </p>
                 </div>
               )}
@@ -933,14 +1162,14 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
 
       {/* "Discard?" confirmation */}
       {showCloseConfirm && (
-        <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4"
+        <div className="modal-backdrop modal-backdrop-confirm"
           onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+          <div className="modal-box modal-box-sm p-4 sm:p-6">
             <h3 className="font-display text-lg font-bold text-navy">Discard check-in?</h3>
             <p className="text-sm text-gray-600 mt-2">
               You have entered guest details that will be lost. Close anyway?
             </p>
-            <div className="flex gap-3 mt-5">
+            <div className="flex flex-col xs:flex-row gap-3 mt-5">
               <button type="button" onClick={() => setShowCloseConfirm(false)} className="btn-outline flex-1">
                 Keep Editing
               </button>

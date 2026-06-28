@@ -6,13 +6,15 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 from pydantic import BaseModel, Field
 from typing import Optional
-from datetime import datetime, date
+from datetime import date
 
 from ..database import get_db
 from ..models import (Booking, BookingStatus, BookingSource, Customer,
                       Room, RoomType, RoomStatus, Checkin, CheckinStatus)
 from ..auth import get_current_user, require_admin, require_permission
 from ..services.audit_service import log_audit
+from ..timezone import now_ist, today_ist
+from ..payment_modes import normalize_payment_mode
 import logging
 
 logger = logging.getLogger(__name__)
@@ -99,7 +101,7 @@ def list_bookings(
 @router.get("/upcoming-arrivals")
 def upcoming_arrivals(days: int = 7, db: Session = Depends(get_db),
                       current_user=Depends(get_current_user)):
-    today = date.today()
+    today = today_ist()
     end = today
     from datetime import timedelta
     end = today + timedelta(days=max(1, min(days, 60)))
@@ -151,10 +153,11 @@ def staff_create_booking(body: StaffBookingCreate, request: Request,
         raise HTTPException(status_code=400, detail="checkout_date must be after checkin_date")
     if body.room_type not in [t.value for t in RoomType]:
         raise HTTPException(status_code=400, detail="Invalid room_type")
-    if body.checkin_date < date.today():
+    if body.checkin_date < today_ist():
         raise HTTPException(status_code=400, detail="checkin_date cannot be in the past")
     if body.tariff_per_night <= 0:
         raise HTTPException(status_code=400, detail="tariff_per_night must be positive")
+    body.advance_payment_mode = normalize_payment_mode(body.advance_payment_mode, field_name="advance_payment_mode")
 
     rooms_count = max(1, body.rooms_count)
     nights = (body.checkout_date - body.checkin_date).days
@@ -168,7 +171,7 @@ def staff_create_booking(body: StaffBookingCreate, request: Request,
             detail=f"Advance (₹{advance}) cannot exceed the booking total (₹{total}).",
         )
 
-    today = datetime.utcnow()
+    today = now_ist()
     prefix = f"UDM-{today.strftime('%Y%m')}-"
     last = (db.query(Booking).filter(Booking.booking_ref.like(prefix + "%"))
             .order_by(Booking.booking_id.desc()).first())
@@ -235,7 +238,7 @@ def cancel_booking(booking_id: int, body: dict, request: Request,
         raise HTTPException(status_code=400,
                             detail=f"Cannot cancel a booking in status: {b.status.value}")
     b.status = BookingStatus.cancelled
-    b.cancelled_at = datetime.utcnow()
+    b.cancelled_at = now_ist()
     b.cancellation_reason = body.get("reason", "Cancelled by staff")
     db.commit()
 
@@ -297,7 +300,8 @@ def update_booking(booking_id: int, body: BookingUpdate, request: Request,
     if body.adults is not None: b.adults = body.adults
     if body.children is not None: b.children = body.children
     if body.special_requests is not None: b.special_requests = body.special_requests
-    if body.advance_payment_mode is not None: b.advance_payment_mode = body.advance_payment_mode
+    if body.advance_payment_mode is not None:
+        b.advance_payment_mode = normalize_payment_mode(body.advance_payment_mode, field_name="advance_payment_mode")
     if body.room_type is not None:
         if body.room_type not in [t.value for t in RoomType]:
             raise HTTPException(status_code=400, detail="Invalid room_type")

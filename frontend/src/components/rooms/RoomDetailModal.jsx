@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { X, User, Phone, MapPin, CreditCard, Calendar, Clock, LogOut, FileText, AlertCircle, RefreshCw } from "lucide-react";
-import { api } from "../../services/api";
+import { api, openProtectedFile } from "../../services/api";
 import { toast } from "react-toastify";
 import { formatDateTime, nightsBetween } from "../../utils/datetime";
 
@@ -69,12 +69,12 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
+      className="modal-backdrop"
       onClick={(e) => e.target === e.currentTarget && !checkingOut && onClose()}
     >
-      <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+      <div className="modal-box modal-box-lg">
         {/* Header */}
-        <div className="bg-navy text-white px-6 py-4 flex items-center justify-between">
+        <div className="modal-header bg-navy text-white">
           <div>
             <h2 className="font-playfair text-xl font-bold">Room {room.room_number}</h2>
             <p className="text-sm text-white/70">{room.room_type?.replace('_', ' ').toUpperCase()} · Floor {room.floor}</p>
@@ -85,15 +85,15 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
             disabled={checkingOut}
             aria-label="Close"
             title="Close (Esc)"
-            className="text-white/70 hover:text-white hover:bg-white/10 rounded-full p-1.5 transition-colors disabled:opacity-50"
+            className="modal-close-btn text-white/70 hover:text-white disabled:opacity-50"
           >
             <X size={20} />
           </button>
         </div>
 
-        <div className="p-6 space-y-5 max-h-[85vh] overflow-y-auto">
+        <div className="modal-body space-y-5">
           {/* Room Info (Always shown) */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="p-3 bg-gray-50 rounded-xl">
               <p className="text-[10px] text-gray-500 uppercase font-bold">Base Tariff</p>
               <p className="text-lg font-bold text-navy">₹{room.base_tariff?.toLocaleString('en-IN')}</p>
@@ -102,7 +102,9 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
               <p className="text-[10px] text-gray-500 uppercase font-bold">Status</p>
               <span className={`inline-block px-2 py-0.5 rounded text-xs font-bold mt-1 ${
                 room.status === 'available' ? 'bg-green-100 text-green-700' : 
-                room.status === 'occupied' ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'
+                room.status === 'occupied' ? 'bg-red-100 text-red-700' :
+                room.status === 'blocked' ? 'bg-gray-200 text-gray-700' :
+                room.status === 'maintenance' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'
               }`}>
                 {room.status?.toUpperCase()}
               </span>
@@ -119,7 +121,7 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
               {/* Guest Info */}
               <div className="bg-gray-50 rounded-xl p-4 space-y-3 border border-gray-100">
                 <h3 className="font-semibold text-navy text-xs uppercase tracking-wider">Guest Details</h3>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <InfoRow icon={<User size={14} />} label="Name" value={`${checkin.customer?.first_name} ${checkin.customer?.last_name}`} />
                   <InfoRow icon={<Phone size={14} />} label="Phone" value={checkin.customer?.phone} />
                   <InfoRow icon={<MapPin size={14} />} label="Nationality" value={checkin.customer?.nationality || "Indian"} />
@@ -130,11 +132,40 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
               {/* Stay Info */}
               <div className="bg-gray-50 rounded-xl p-4 space-y-3 border border-gray-100">
                 <h3 className="font-semibold text-navy text-xs uppercase tracking-wider">Stay Details</h3>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <InfoRow icon={<Calendar size={14} />} label="Check-in" value={formatDateTime(checkin.checkin_datetime)} />
                   <InfoRow icon={<Calendar size={14} />} label="Expected Out" value={checkin.expected_checkout ? formatDateTime(checkin.expected_checkout) : "Open"} />
                   <InfoRow icon={<Clock size={14} />} label="Stay Duration" value={`${nights} night${nights > 1 ? "s" : ""}`} />
                   <InfoRow icon={<FileText size={14} />} label="Active Tariff" value={`₹${checkin.tariff_per_night?.toLocaleString("en-IN")}`} />
+                </div>
+              </div>
+
+              {/* Guest Verification */}
+              <div className="bg-green-50 rounded-xl p-4 space-y-3 border border-green-100">
+                <h3 className="font-semibold text-navy text-xs uppercase tracking-wider">Guest Verification</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <InfoRow icon={<FileText size={14} />} label="Purpose" value={checkin.purpose_of_visit || "—"} />
+                  <InfoRow icon={<FileText size={14} />} label="Vehicle" value={checkin.vehicle_number || "—"} />
+                  <InfoRow icon={<FileText size={14} />} label="Declaration" value={checkin.house_rules_accepted ? "Accepted" : "Missing"} />
+                  <InfoRow icon={<FileText size={14} />} label="Signature Staff" value={checkin.signature_captured_by_name || "—"} />
+                  <InfoRow icon={<FileText size={14} />} label="Signed At" value={checkin.signature_captured_at ? formatDateTime(checkin.signature_captured_at) : "—"} />
+                  <InfoRow icon={<FileText size={14} />} label="Form C" value={checkin.form_c_required ? (checkin.form_c_status || "pending") : "Not required"} />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {checkin.customer_signature_path ? (
+                    <button type="button" onClick={() => openProtectedFile(checkin.customer_signature_path)}
+                      className="inline-flex items-center gap-2 text-xs font-bold text-green-700 bg-white border border-green-200 px-3 py-2 rounded-xl hover:bg-green-50">
+                      <FileText size={14} /> View customer signature
+                    </button>
+                  ) : (
+                    <p className="text-xs text-red-600 font-semibold">Customer signature missing — follow up and capture manually.</p>
+                  )}
+                  {checkin.form_c_required && checkin.form_c_status !== 'submitted' && (
+                    <button type="button" onClick={markFormCSubmitted}
+                      className="inline-flex items-center gap-2 text-xs font-bold text-red-700 bg-white border border-red-200 px-3 py-2 rounded-xl hover:bg-red-50">
+                      <FileText size={14} /> Mark Form C submitted
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -210,7 +241,7 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
                     <p className="text-xs text-red-600 mt-1">This will generate the final invoice and free the room.</p>
                   </div>
                   
-                  <div className="grid grid-cols-2 gap-4 mb-4">
+                  <div className="grid grid-cols-1 xs:grid-cols-2 gap-4 mb-4">
                     <div>
                       <label className="text-[10px] font-bold text-gray-500 uppercase">Additional Charges (₹)</label>
                       <input
@@ -240,12 +271,15 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
                     >
                       <option value="cash">Cash</option>
                       <option value="card">Card</option>
-                      <option value="upi">UPI / PhonePe</option>
+                      <option value="upi">UPI / QR</option>
+                      <option value="phonepe">PhonePe</option>
+                      <option value="gpay">GPay</option>
+                      <option value="paytm">Paytm</option>
                       <option value="online">Online Transfer</option>
                     </select>
                   </div>
 
-                  <div className="flex gap-3">
+                  <div className="flex flex-col sm:flex-row gap-3">
                     <button onClick={() => setShowConfirm(false)} className="flex-1 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-xl font-medium hover:bg-gray-50 transition-colors">Cancel</button>
                     <button onClick={handleCheckout} disabled={checkingOut} className="flex-1 py-2.5 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 disabled:opacity-50 transition-all">
                       {checkingOut ? "Processing..." : "Confirm Checkout"}
@@ -258,18 +292,24 @@ export default function RoomDetailModal({ room, onClose, onCheckout }) {
             <>
               {/* Available Room Actions */}
               <div className="space-y-6 pt-4">
-                <div className="flex gap-4">
-                  <button 
-                    onClick={() => { onClose(); window.location.href = `/checkins?room=${room.room_number}`; }}
-                    className="flex-1 flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-4 rounded-xl transition-all shadow-lg shadow-green-100"
-                  >
-                    <Clock size={20} /> New Check-in
-                  </button>
-                </div>
+                {room.status === 'available' ? (
+                  <div className="flex flex-col xs:flex-row gap-4">
+                    <button 
+                      onClick={() => { onClose(); window.location.href = `/checkins?room=${room.room_number}`; }}
+                      className="flex-1 flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-4 rounded-xl transition-all shadow-lg shadow-green-100"
+                    >
+                      <Clock size={20} /> New Check-in
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                    Room is {room.status}. Mark it Available before check-in.
+                  </div>
+                )}
 
                 <div className="border-t border-gray-100 pt-6">
                   <h3 className="font-semibold text-navy text-xs uppercase tracking-wider mb-4">Quick Status Update</h3>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {['available', 'maintenance', 'blocked'].map(st => (
                       <button
                         key={st}

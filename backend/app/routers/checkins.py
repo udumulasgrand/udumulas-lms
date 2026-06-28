@@ -2,13 +2,15 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Q
 from sqlalchemy.orm import Session
 from typing import Optional, List
 from datetime import datetime, date
-import os, shutil, re, json, uuid, math
+import os, shutil, re, json, uuid, math, base64, binascii
 
 from ..database import get_db
 from ..models import (Checkin, CheckinStatus, Customer, Room, RoomStatus,
                       Invoice, Setting, IDType)
 from ..auth import get_current_user, require_permission
 from ..services.alert_service import trigger_checkin_alerts, trigger_checkout_alerts, get_setting
+from ..timezone import now_ist
+from ..payment_modes import normalize_payment_mode
 
 router = APIRouter(prefix="/api/checkins", tags=["checkins"])
 
@@ -48,6 +50,50 @@ def parse_checkout_datetime(value: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _truthy_form(value: Optional[str]) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "on", "accepted"}
+
+
+def _is_indian_nationality(value: Optional[str]) -> bool:
+    return (value or "Indian").strip().lower() in {"indian", "india", "in", "bharat"}
+
+
+def save_signature_data_url(data_url: Optional[str], customer_id: int) -> Optional[str]:
+    """Persist a browser canvas signature data URL to uploads/signatures.
+
+    The UI sends a PNG data URL. We validate format and size before writing so
+    reception cannot accidentally upload arbitrary huge blobs. The DB stores
+    only the relative path.
+    """
+    if not data_url:
+        return None
+    raw = data_url.strip()
+    if not raw:
+        return None
+    if not raw.startswith("data:image/png;base64,"):
+        raise HTTPException(status_code=400, detail="Signature must be a PNG data URL")
+    encoded = raw.split(",", 1)[1]
+    try:
+        content = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="Signature image is invalid")
+    if len(content) < 300:
+        raise HTTPException(status_code=400, detail="Guest signature is too small or blank")
+    if len(content) > 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Guest signature must be under 1MB")
+
+    save_dir = os.path.join(UPLOAD_DIR, "signatures")
+    os.makedirs(save_dir, exist_ok=True)
+    fname = f"checkin_{customer_id}_{uuid.uuid4().hex}.png"
+    save_path = os.path.join(save_dir, fname)
+    try:
+        with open(save_path, "wb") as f:
+            f.write(content)
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"Could not save guest signature: {e}")
+    return f"signatures/{fname}"
+
+
 def checkin_to_dict(ch: Checkin):
     return {
         "checkin_id": ch.checkin_id,
@@ -82,6 +128,18 @@ def checkin_to_dict(ch: Checkin):
         "payment_mode": ch.payment_mode,
         "late_checkout_fee": float(ch.late_checkout_fee or 0),
         "late_checkout_notes": ch.late_checkout_notes,
+        "customer_signature_path": ch.customer_signature_path,
+        "signature_captured_at": ch.signature_captured_at.isoformat() if ch.signature_captured_at else None,
+        "signature_captured_by": ch.signature_captured_by,
+        "signature_captured_by_name": ch.signature_staff.full_name if ch.signature_staff else None,
+        "signature_captured_by_username": ch.signature_staff.username if ch.signature_staff else None,
+        "house_rules_accepted": bool(ch.house_rules_accepted),
+        "verification_notes": ch.verification_notes,
+        "vehicle_number": ch.vehicle_number,
+        "purpose_of_visit": ch.purpose_of_visit,
+        "foreign_guest_flag": bool(ch.foreign_guest_flag),
+        "form_c_required": bool(ch.form_c_required),
+        "form_c_status": ch.form_c_status,
         "status": ch.status,
         "special_notes": ch.special_notes,
         "sms_alert_preference": ch.sms_alert_preference or "yes",
@@ -110,7 +168,7 @@ def list_checkins(
         # This is a virtual status (not present in CheckinStatus enum) so it
         # has to be handled explicitly — otherwise SQLAlchemy will try to
         # cast "overdue" into the enum and raise.
-        now = datetime.now()
+        now = now_ist()
         query = query.filter(
             Checkin.status == CheckinStatus.active,
             Checkin.expected_checkout.isnot(None),
@@ -245,6 +303,12 @@ async def create_checkin(
     special_notes: Optional[str] = Form(None),
     sms_alert_preference: str = Form("yes"),
     payment_mode: str = Form("cash"),
+    guest_signature: Optional[str] = Form(None),
+    house_rules_accepted: Optional[str] = Form("false"),
+    verification_notes: Optional[str] = Form(None),
+    vehicle_number: Optional[str] = Form(None),
+    purpose_of_visit: Optional[str] = Form(None),
+    form_c_status: Optional[str] = Form(None),
     # When a check-in is created from a confirmed booking, the frontend passes
     # the booking_id (to link the records) and the advance already collected
     # at reservation time (credited against the final bill at checkout).
@@ -254,6 +318,10 @@ async def create_checkin(
     db: Session = Depends(get_db),
     current_user=Depends(require_permission("checkins.write")),
 ):
+    if members_count < 1 or members_count > 6:
+        raise HTTPException(status_code=400, detail="No. of guests must be between 1 and 6")
+    payment_mode = normalize_payment_mode(payment_mode)
+
     # Validate phone
     if not re.match(r"^\d{10}$", phone):
         raise HTTPException(status_code=400, detail="Phone must be exactly 10 digits")
@@ -272,7 +340,7 @@ async def create_checkin(
             status_code=400,
             detail="expected_checkout must be ISO format ('YYYY-MM-DDTHH:MM' or 'YYYY-MM-DD').",
         )
-    chk_datetime = parse_checkout_datetime(checkin_datetime) if checkin_datetime else datetime.now()
+    chk_datetime = parse_checkout_datetime(checkin_datetime) if checkin_datetime else now_ist()
     if chk_datetime is None:
         raise HTTPException(status_code=400, detail="checkin_datetime is invalid.")
     if exp_checkout and exp_checkout <= chk_datetime:
@@ -321,6 +389,16 @@ async def create_checkin(
             customer.email = email
         if address:
             customer.address = address
+        if nationality:
+            customer.nationality = nationality
+        if gender:
+            g = gender.strip().upper()
+            if g.startswith("M"):
+                customer.gender = "M"
+            elif g.startswith("F"):
+                customer.gender = "F"
+            elif g.startswith("O"):
+                customer.gender = "Other"
     else:
         # Normalize empty strings -> None
         email = email if email else None
@@ -380,6 +458,27 @@ async def create_checkin(
     customer.id_number = id_number
     db.flush()
 
+    # ── Guest verification / signature controls ─────────────────────────
+    require_signature = get_setting(db, "guest_signature_required", "true").lower() == "true"
+    accepted_house_rules = _truthy_form(house_rules_accepted)
+    if not accepted_house_rules:
+        raise HTTPException(
+            status_code=400,
+            detail="Guest must accept house rules / check-in declaration before check-in.",
+        )
+    signature_path = save_signature_data_url(guest_signature, customer.customer_id)
+    if require_signature and not signature_path:
+        raise HTTPException(status_code=400, detail="Guest signature is mandatory for check-in")
+
+    is_foreign_guest = not _is_indian_nationality(nationality)
+    if is_foreign_guest and id_type != "passport":
+        raise HTTPException(status_code=400, detail="Foreign guest check-in should use Passport as ID type")
+    normalized_form_c_status = (form_c_status or ("pending" if is_foreign_guest else "not_required")).strip().lower()
+    if normalized_form_c_status not in {"not_required", "pending", "submitted"}:
+        normalized_form_c_status = "pending" if is_foreign_guest else "not_required"
+    if not is_foreign_guest:
+        normalized_form_c_status = "not_required"
+
     # ── Resolve & validate the linked booking, if this check-in came from one.
     linked_booking = None
     if booking_id:
@@ -412,6 +511,13 @@ async def create_checkin(
         if per_room_deposit is None or per_room_deposit < 0:
             per_room_deposit = default_tariff  # sensible default = 1 night
 
+        estimated_nights = None
+        estimated_total = None
+        if exp_checkout:
+            total_hours = (exp_checkout - chk_datetime).total_seconds() / 3600
+            estimated_nights = max(1, math.ceil(total_hours / 24))
+            estimated_total = round(estimated_nights * float(per_room_tariff), 2)
+
         ch = Checkin(
             customer_id=customer.customer_id,
             room_id=rm.room_id,
@@ -423,7 +529,19 @@ async def create_checkin(
             # Advance only on the first room of the group.
             advance_paid=(advance_to_apply if idx == 0 else 0),
             tariff_per_night=per_room_tariff,
+            total_nights=estimated_nights,
+            total_amount=estimated_total,
             payment_mode=payment_mode,
+            customer_signature_path=signature_path,
+            signature_captured_at=chk_datetime if signature_path else None,
+            signature_captured_by=current_user.user_id if signature_path else None,
+            house_rules_accepted=accepted_house_rules,
+            verification_notes=verification_notes,
+            vehicle_number=(vehicle_number or None),
+            purpose_of_visit=(purpose_of_visit or None),
+            foreign_guest_flag=is_foreign_guest,
+            form_c_required=is_foreign_guest,
+            form_c_status=normalized_form_c_status,
             status=CheckinStatus.active,
             special_notes=special_notes,
             sms_alert_preference=sms_alert_preference,
@@ -462,6 +580,11 @@ async def create_checkin(
                 "room_number": rm.room_number,
                 "tariff_per_night": float(ch.tariff_per_night),
                 "deposit_amount": float(ch.deposit_amount),
+                "customer_signature_path": ch.customer_signature_path,
+                "signature_captured_by": ch.signature_captured_by,
+                "signature_captured_by_name": current_user.full_name if ch.signature_captured_by else None,
+                "form_c_required": bool(ch.form_c_required),
+                "form_c_status": ch.form_c_status,
             }
             for ch, rm in created
         ],
@@ -510,6 +633,41 @@ class LateCheckoutRequest(PM):
     notes: Optional[str] = None
 
 
+class VerificationUpdateRequest(PM):
+    form_c_status: Optional[str] = None  # pending | submitted | not_required
+    verification_notes: Optional[str] = None
+
+
+@router.put("/{checkin_id}/verification")
+def update_checkin_verification(checkin_id: int, body: VerificationUpdateRequest,
+                                db: Session = Depends(get_db),
+                                current_user=Depends(require_permission("checkins.write"))):
+    checkin = db.query(Checkin).filter(Checkin.checkin_id == checkin_id).first()
+    if not checkin:
+        raise HTTPException(status_code=404, detail="Check-in not found")
+
+    if body.form_c_status is not None:
+        status_val = body.form_c_status.strip().lower()
+        if status_val not in {"not_required", "pending", "submitted"}:
+            raise HTTPException(status_code=400, detail="form_c_status must be pending, submitted, or not_required")
+        if not checkin.form_c_required and status_val != "not_required":
+            raise HTTPException(status_code=400, detail="Form C is not required for this guest")
+        checkin.form_c_status = status_val
+
+    if body.verification_notes is not None:
+        checkin.verification_notes = body.verification_notes
+
+    db.commit()
+    db.refresh(checkin)
+    return {
+        "success": True,
+        "checkin_id": checkin.checkin_id,
+        "form_c_required": bool(checkin.form_c_required),
+        "form_c_status": checkin.form_c_status,
+        "verification_notes": checkin.verification_notes,
+    }
+
+
 @router.put("/{checkin_id}/late-checkout")
 def set_late_checkout(checkin_id: int, body: LateCheckoutRequest,
                       db: Session = Depends(get_db),
@@ -539,7 +697,7 @@ def set_late_checkout(checkin_id: int, body: LateCheckoutRequest,
                                 detail="Invalid checkout time format")
         # The extended time must be after the current expected checkout (or
         # after now if none was set) — you can't "extend" to an earlier time.
-        baseline = checkin.expected_checkout or datetime.now()
+        baseline = checkin.expected_checkout or now_ist()
         if new_time <= baseline:
             raise HTTPException(
                 status_code=400,
@@ -551,7 +709,7 @@ def set_late_checkout(checkin_id: int, body: LateCheckoutRequest,
     prev_fee = float(checkin.late_checkout_fee or 0)
     checkin.late_checkout_fee = prev_fee + float(body.late_fee or 0)
     if body.notes:
-        stamp = datetime.now().strftime("%d-%b %H:%M")
+        stamp = now_ist().strftime("%d-%b %H:%M")
         existing = (checkin.late_checkout_notes or "").strip()
         line = f"[{stamp}] {body.notes.strip()}"
         checkin.late_checkout_notes = f"{existing}\n{line}".strip() if existing else line
@@ -593,6 +751,10 @@ def set_late_checkout(checkin_id: int, body: LateCheckoutRequest,
 @router.put("/{checkin_id}/checkout")
 def process_checkout(checkin_id: int, body: CheckoutRequest,
                      db: Session = Depends(get_db), current_user=Depends(require_permission("checkins.checkout"))):
+    if body.additional_charges < 0 or body.discount < 0 or body.deposit_refunded < 0:
+        raise HTTPException(status_code=400, detail="Checkout amounts cannot be negative")
+    body.payment_mode = normalize_payment_mode(body.payment_mode)
+
     checkin = db.query(Checkin).filter(
         Checkin.checkin_id == checkin_id,
         Checkin.status == CheckinStatus.active
@@ -602,7 +764,7 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
 
     room = checkin.room
     customer = checkin.customer
-    checkout_time = datetime.now()
+    checkout_time = now_ist()
 
     # Calculate nights using the lodge 24-hour rule:
     # nights = ceil(total_hours / 24), minimum 1.  This MUST match the
@@ -706,6 +868,7 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
         pass
 
     return {
+        "success": True,
         "invoice_id": invoice.invoice_id,
         "invoice_number": invoice_number,
         "nights": nights,

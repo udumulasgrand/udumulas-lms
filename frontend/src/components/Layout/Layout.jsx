@@ -1,27 +1,62 @@
-import React, { useState, useEffect } from 'react'
-import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
+import React, { useState, useEffect, useMemo } from 'react'
+import { Outlet, NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import AgentBadge from '../Agent/AgentBadge'
 import ISTClock from '../ISTClock'
 import {
   LayoutDashboard, BedDouble, Users, LogIn, Bell, BarChart2,
-  Upload, Settings, Menu, X, LogOut, ChevronRight, Shield,
-  Calendar, Building2
+  Upload, Settings, Menu, X, LogOut, ChevronRight, ChevronDown, Shield,
+  Calendar, Building2, Sparkles, ClipboardList, IndianRupee, Hotel
 } from 'lucide-react'
 
-const navItems = [
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/rooms', icon: BedDouble, label: 'Rooms', perm: 'rooms.read' },
-  { to: '/customers', icon: Users, label: 'Customers', perm: 'customers.read' },
-  { to: '/checkins', icon: LogIn, label: 'Check-ins', perm: 'checkins.read' },
-  { to: '/bookings', icon: Calendar, label: 'Bookings', perm: 'bookings.read' },
-  { to: '/agencies', icon: Building2, label: 'Partners', adminOnly: true },
-  { to: '/alerts', icon: Bell, label: 'Alerts', perm: 'alerts.read' },
-  { to: '/reports', icon: BarChart2, label: 'Reports', perm: 'reports.view' },
-  { to: '/import', icon: Upload, label: 'Import', adminOnly: true },
-  { to: '/users', icon: Shield, label: 'Staff', adminOnly: true },
-  { to: '/settings', icon: Settings, label: 'Settings', adminOnly: true },
+const navGroups = [
+  {
+    key: 'frontdesk',
+    label: 'Front Desk',
+    icon: Hotel,
+    items: [
+      { to: '/dashboard', icon: LayoutDashboard, label: 'Owner Dashboard' },
+      { to: '/checkins', icon: LogIn, label: 'Check-ins', perm: 'checkins.read' },
+      { to: '/rooms', icon: BedDouble, label: 'Room Board', perm: 'rooms.read' },
+    ],
+  },
+  {
+    key: 'guests',
+    label: 'Guests & Reservations',
+    icon: Calendar,
+    items: [
+      { to: '/customers', icon: Users, label: 'Guest Records', perm: 'customers.read' },
+      { to: '/bookings', icon: ClipboardList, label: 'Bookings', perm: 'bookings.read' },
+      { to: '/agencies', icon: Building2, label: 'Partners / OTA', adminOnly: true },
+    ],
+  },
+  {
+    key: 'operations',
+    label: 'Operations',
+    icon: Sparkles,
+    items: [
+      { to: '/alerts', icon: Bell, label: 'Alerts', perm: 'alerts.read' },
+      { to: '/import', icon: Upload, label: 'Import Guests', adminOnly: true },
+    ],
+  },
+  {
+    key: 'business',
+    label: 'Business',
+    icon: IndianRupee,
+    items: [
+      { to: '/reports', icon: BarChart2, label: 'Reports', perm: 'reports.view' },
+    ],
+  },
+  {
+    key: 'admin',
+    label: 'Admin & Security',
+    icon: Shield,
+    items: [
+      { to: '/users', icon: Shield, label: 'Staff & Access', adminOnly: true },
+      { to: '/settings', icon: Settings, label: 'Settings', adminOnly: true },
+    ],
+  },
 ]
 
 export default function Layout() {
@@ -29,10 +64,32 @@ export default function Layout() {
   const { settings } = useSettings()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 1024)
-  const navigate = useNavigate()
   const location = useLocation()
 
-  // Track viewport size
+  const visibleGroups = useMemo(() => navGroups.map(group => ({
+    ...group,
+    items: group.items.filter(({ adminOnly, perm }) => {
+      if (adminOnly && !isAdmin) return false
+      if (perm && !can(perm)) return false
+      return true
+    }),
+  })).filter(group => group.items.length > 0), [isAdmin, can])
+
+  const activeGroupKey = useMemo(() => {
+    for (const group of visibleGroups) {
+      if (group.items.some(item => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))) {
+        return group.key
+      }
+    }
+    return visibleGroups[0]?.key || 'frontdesk'
+  }, [visibleGroups, location.pathname])
+
+  const [openGroups, setOpenGroups] = useState(() => new Set(['frontdesk', 'guests', 'business']))
+
+  useEffect(() => {
+    setOpenGroups(prev => new Set([...prev, activeGroupKey]))
+  }, [activeGroupKey])
+
   useEffect(() => {
     const handleResize = () => {
       const desktop = window.innerWidth >= 1024
@@ -43,7 +100,6 @@ export default function Layout() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
-  // Close mobile sidebar on navigation
   useEffect(() => {
     if (!isDesktop) setSidebarOpen(false)
   }, [location.pathname, isDesktop])
@@ -54,101 +110,134 @@ export default function Layout() {
 
   const showSidebar = isDesktop || sidebarOpen
 
+  const toggleGroup = (key) => {
+    setOpenGroups(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
   return (
-    <div className="flex h-screen overflow-hidden bg-[#FDF8EE]">
-      {/* Mobile overlay */}
+    <div className="flex h-[100dvh] overflow-hidden premium-app-bg min-w-0">
       {sidebarOpen && !isDesktop && (
         <div
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 lg:hidden"
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-md z-40 lg:hidden animate-fade-in"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Sidebar */}
       <aside className={`
         ${showSidebar ? 'translate-x-0' : '-translate-x-full'}
-        ${isDesktop ? 'relative w-64' : 'fixed inset-y-0 left-0 w-64 z-50'}
-        flex-shrink-0 bg-navy text-white flex flex-col transition-transform duration-300 shadow-xl
+        ${isDesktop ? 'relative w-72' : 'fixed inset-y-0 left-0 w-[min(18rem,calc(100vw-2rem))] z-50'}
+        flex-shrink-0 bg-navy text-white flex flex-col transition-transform duration-300 shadow-2xl sidebar-premium
       `}>
-        {/* Logo area */}
-        <div className="p-4 border-b border-white/10 flex items-center gap-3 min-h-[72px]">
-          <img
-            src={logoSrc}
-            alt="Logo"
-            className="w-10 h-10 rounded-full object-cover ring-2 ring-gold flex-shrink-0"
-            onError={e => { e.target.src = '/logo.jpg' }}
-          />
-          <div className="overflow-hidden flex-1">
-            <h1 className="font-display font-bold text-gold text-sm leading-tight line-clamp-1">
-              {settings.hotel_name}
-            </h1>
-            <p className="text-[10px] text-white/50 leading-tight mt-0.5 line-clamp-2">
-              {settings.hotel_tagline}
-            </p>
+        <div className="p-4 border-b border-white/10 min-h-[84px]">
+          <div className="flex items-center gap-3">
+            <div className="relative">
+              <img
+                src={logoSrc}
+                alt="Logo"
+                className="w-12 h-12 rounded-2xl object-cover ring-2 ring-gold/80 flex-shrink-0 shadow-gold"
+                onError={e => { e.target.src = '/logo.jpg' }}
+              />
+              <span className="absolute -right-1 -bottom-1 w-4 h-4 rounded-full bg-emerald-400 border-2 border-navy animate-pulse" />
+            </div>
+            <div className="overflow-hidden flex-1">
+              <h1 className="font-display font-bold text-gold text-base leading-tight line-clamp-1">
+                {settings.hotel_name}
+              </h1>
+              <p className="text-[10px] text-white/55 leading-tight mt-1 line-clamp-2 uppercase tracking-wider">
+                Premium Lodge Operations
+              </p>
+            </div>
+            {!isDesktop && (
+              <button onClick={() => setSidebarOpen(false)} className="text-white/50 hover:text-white lg:hidden rounded-lg p-1 hover:bg-white/10">
+                <X size={20} />
+              </button>
+            )}
           </div>
-          {/* Close button on mobile */}
-          {!isDesktop && (
-            <button onClick={() => setSidebarOpen(false)} className="text-white/50 hover:text-white lg:hidden">
-              <X size={20} />
-            </button>
-          )}
         </div>
 
-        {/* Nav */}
-        <nav className="flex-1 py-4 overflow-y-auto">
-          {navItems.map(({ to, icon: Icon, label, adminOnly, perm }) => {
-            if (adminOnly && !isAdmin) return null
-            if (perm && !can(perm)) return null
+        <nav className="flex-1 py-4 px-3 overflow-y-auto space-y-3">
+          {visibleGroups.map(({ key, label, icon: GroupIcon, items }) => {
+            const open = openGroups.has(key)
+            const groupActive = key === activeGroupKey
             return (
-              <NavLink
-                key={to} to={to}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-4 py-3 mx-2 rounded-lg transition-all duration-200 text-sm font-medium mb-1 ${
-                    isActive
-                      ? 'bg-gold text-white shadow-md'
-                      : 'text-white/70 hover:bg-white/10 hover:text-white'
-                  }`
-                }
-              >
-                <Icon size={18} className="flex-shrink-0" />
-                <span>{label}</span>
-              </NavLink>
+              <section key={key} className="nav-section">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(key)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition-all duration-200 ${
+                    groupActive ? 'bg-white/10 text-gold' : 'text-white/55 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em]">
+                    <GroupIcon size={14} /> {label}
+                  </span>
+                  {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </button>
+                {open && (
+                  <div className="mt-1 space-y-1 animate-menu-drop">
+                    {items.map(({ to, icon: Icon, label: itemLabel }) => (
+                      <NavLink
+                        key={to}
+                        to={to}
+                        className={({ isActive }) =>
+                          `flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 text-sm font-medium group/nav ${
+                            isActive
+                              ? 'bg-gold text-white shadow-lg shadow-gold/20 translate-x-1'
+                              : 'text-white/72 hover:bg-white/10 hover:text-white hover:translate-x-1'
+                          }`
+                        }
+                      >
+                        <Icon size={17} className="flex-shrink-0 transition-transform duration-200 group-hover/nav:scale-110" />
+                        <span>{itemLabel}</span>
+                      </NavLink>
+                    ))}
+                  </div>
+                )}
+              </section>
             )
           })}
         </nav>
 
-        {/* User info */}
         <div className="p-4 border-t border-white/10">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-gold/30 flex items-center justify-center flex-shrink-0">
-              <span className="text-gold font-bold text-sm">
-                {user?.full_name?.[0] || 'A'}
-              </span>
+          <div className="rounded-2xl bg-white/7 border border-white/10 p-3 backdrop-blur-sm">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-gold/25 flex items-center justify-center flex-shrink-0 ring-1 ring-gold/40">
+                <span className="text-gold font-bold text-sm">
+                  {user?.full_name?.[0] || 'A'}
+                </span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-white text-xs font-semibold truncate">{user?.full_name}</p>
+                <p className="text-white/50 text-[10px] flex items-center gap-1 uppercase tracking-wider">
+                  {user?.role === 'admin' && <Shield size={10} className="text-gold" />}
+                  {user?.role}
+                </p>
+              </div>
+              <button onClick={logout} className="text-white/50 hover:text-red-300 hover:bg-red-500/10 transition-colors rounded-lg p-2" title="Logout">
+                <LogOut size={16} />
+              </button>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-white text-xs font-semibold truncate">{user?.full_name}</p>
-              <p className="text-white/50 text-[10px] flex items-center gap-1">
-                {user?.role === 'admin' && <Shield size={10} className="text-gold" />}
-                {user?.role}
-              </p>
-            </div>
-            <button onClick={logout} className="text-white/50 hover:text-red-400 transition-colors" title="Logout">
-              <LogOut size={16} />
-            </button>
           </div>
         </div>
       </aside>
 
-      {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        {/* Top bar */}
-        <header className="bg-white border-b border-gray-200 px-3 sm:px-4 py-3 flex items-center gap-3 sm:gap-4 shadow-sm">
+        <header className="bg-white/80 backdrop-blur-xl border-b border-white/70 px-3 sm:px-4 py-3 flex items-center gap-3 sm:gap-4 shadow-sm sticky top-0 z-30">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="text-navy/60 hover:text-navy transition-colors flex-shrink-0"
+            className="text-navy/60 hover:text-navy transition-colors flex-shrink-0 rounded-xl p-2 hover:bg-navy/5"
           >
             {sidebarOpen && isDesktop ? <X size={20} /> : <Menu size={20} />}
           </button>
+          <div className="hidden md:block">
+            <p className="text-[11px] uppercase tracking-[0.18em] text-slate-400 font-bold">Udumula’s Grand · Kottapakonda</p>
+            <p className="text-sm font-semibold text-navy">Temple-stay lodge command center</p>
+          </div>
           <div className="flex-1" />
           <ISTClock variant="light" showDate={false} className="hidden sm:block" />
           <span className="text-xs text-gray-400 font-body sm:hidden">
@@ -156,13 +245,13 @@ export default function Layout() {
           </span>
         </header>
 
-        {/* Page content */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6">
-          <Outlet />
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 lg:p-6 min-w-0">
+          <div key={location.pathname} className="page-enter min-w-0 max-w-full">
+            <Outlet />
+          </div>
         </main>
       </div>
 
-      {/* Floating AI agent — admin-only operational console */}
       {isAdmin && String(settings.agent_enabled ?? 'true').toLowerCase() !== 'false' && <AgentBadge />}
     </div>
   )

@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import GuestSearchInput from '../components/GuestSearchInput'
 import ISTClock from '../components/ISTClock'
+import { formatDateTime, todayDateStringIST } from '../utils/datetime'
 
 const COLORS = ['#2E7D32', '#C62828', '#1565C0', '#E65100']
 
@@ -34,7 +35,7 @@ export default function Dashboard() {
 
       // Fetch today's checkouts
       const checkinsRes = await api.get('/checkins?status=active&page_size=100')
-      const todayStr = new Date().toISOString().split('T')[0]
+      const todayStr = todayDateStringIST()
       const due = (checkinsRes.data || []).filter(c =>
         c.expected_checkout && c.expected_checkout.startsWith(todayStr)
       )
@@ -65,13 +66,15 @@ export default function Dashboard() {
     // succeeds — refresh so the dashboard reflects agent-driven mutations
     // (check-ins, room state changes, bookings, etc.) immediately instead of
     // waiting for the 2-minute tick.
-    const onAgentChange = () => fetchDashboard()
+    const onDataChange = () => fetchDashboard()
     window.addEventListener('focus', onFocus)
-    window.addEventListener('lms:agent:data_changed', onAgentChange)
+    window.addEventListener('lms:data_changed', onDataChange)
+    window.addEventListener('lms:agent:data_changed', onDataChange)
     return () => {
       clearInterval(interval)
       window.removeEventListener('focus', onFocus)
-      window.removeEventListener('lms:agent:data_changed', onAgentChange)
+      window.removeEventListener('lms:data_changed', onDataChange)
+      window.removeEventListener('lms:agent:data_changed', onDataChange)
     }
   }, [])
 
@@ -102,6 +105,11 @@ export default function Dashboard() {
 
   const totalAdvanceBookings = advanceBookings.length
   const totalAdvanceRooms = advanceBookings.reduce((s, b) => s + (b.rooms_count || 1), 0)
+  const ownerAttentionCount = (kpis.overdue_count || 0) + (kpis.due_checkout_today || 0) + (kpis.maintenance_rooms || 0) + (kpis.blocked_rooms || 0)
+  const revenuePerOccupiedRoom = (kpis.occupied_rooms || 0) > 0
+    ? Math.round((kpis.today_revenue || 0) / (kpis.occupied_rooms || 1))
+    : 0
+  const pilgrimRushReady = (kpis.available_rooms || 0) >= Math.max(2, totalAdvanceRooms) && (kpis.maintenance_rooms || 0) === 0
 
   // R4: cards ordered by ATTENTION PRIORITY, not just by category.
   // "Things you need to act on" first (Overdue, Due Checkout, Available
@@ -134,19 +142,78 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="space-y-8 max-w-6xl mx-auto p-6 bg-slate-50 min-h-screen">
+    <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto p-0 sm:p-2 lg:p-4 min-h-screen min-w-0">
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-navy p-8 rounded-2xl shadow-lg">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-navy p-8 rounded-3xl shadow-lg gold-sheen animate-fade-up">
         <div>
           <h1 className="text-4xl font-bold text-gold font-display tracking-tight">{settings.hotel_name}</h1>
-          <p className="text-white/60 text-sm mt-1 font-medium uppercase tracking-wider">Lodge Management System</p>
+          <p className="text-white/60 text-sm mt-1 font-medium uppercase tracking-wider">Owner command center · India IST operations</p>
         </div>
         <ISTClock variant="dark" />
       </div>
 
+      {/* Owner pulse: the first things a lodge owner wants to know */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 animate-fade-up">
+        <div className="premium-card lux-hover p-5 lg:col-span-2 border-l-4 border-l-gold">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.16em]">Owner Pulse</p>
+              <h2 className="font-display text-2xl font-bold text-navy mt-1">Today’s lodge health</h2>
+              <p className="text-sm text-slate-500 mt-1">Quick view for pilgrim rush, family stays, payments, and front-desk action.</p>
+            </div>
+            <div className={`px-3 py-1 rounded-full text-xs font-bold ${ownerAttentionCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}`}>
+              {ownerAttentionCount > 0 ? `${ownerAttentionCount} action${ownerAttentionCount === 1 ? '' : 's'}` : 'All clear'}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+            <button onClick={() => navigate('/rooms?filter=available')} className="text-left rounded-2xl bg-emerald-50 border border-emerald-100 p-4 lux-hover">
+              <p className="text-[10px] uppercase font-bold text-emerald-700 tracking-wider">Ready rooms</p>
+              <p className="text-3xl font-display font-bold text-emerald-900">{kpis.available_rooms || 0}</p>
+            </button>
+            <button onClick={() => navigate('/checkins?status=overdue')} className="text-left rounded-2xl bg-red-50 border border-red-100 p-4 lux-hover">
+              <p className="text-[10px] uppercase font-bold text-red-700 tracking-wider">Overdue</p>
+              <p className="text-3xl font-display font-bold text-red-900">{kpis.overdue_count || 0}</p>
+            </button>
+            <button onClick={() => navigate('/rooms?filter=blocked')} className="text-left rounded-2xl bg-slate-50 border border-slate-200 p-4 lux-hover">
+              <p className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Blocked</p>
+              <p className="text-3xl font-display font-bold text-slate-900">{kpis.blocked_rooms || 0}</p>
+            </button>
+            <button onClick={() => navigate('/reports')} className="text-left rounded-2xl bg-amber-50 border border-amber-100 p-4 lux-hover">
+              <p className="text-[10px] uppercase font-bold text-amber-700 tracking-wider">₹ / occupied</p>
+              <p className="text-2xl font-display font-bold text-amber-900">₹{revenuePerOccupiedRoom.toLocaleString('en-IN')}</p>
+            </button>
+          </div>
+        </div>
+
+        <div className="premium-card lux-hover p-5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-navy text-white flex items-center justify-center"><Zap size={18} /></div>
+            <div>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pilgrim Rush</p>
+              <p className="font-bold text-navy">{pilgrimRushReady ? 'Ready' : 'Needs attention'}</p>
+            </div>
+          </div>
+          <p className="text-sm text-slate-500 mt-4">
+            {pilgrimRushReady
+              ? 'Enough ready rooms for near-term arrivals and no maintenance backlog.'
+              : 'Review blocked/maintenance rooms and advance arrivals before temple rush hours.'}
+          </p>
+          <button onClick={() => navigate('/rooms')} className="mt-4 text-xs font-bold text-gold hover:text-gold-dark">Open room board →</button>
+        </div>
+
+        <div className="premium-card lux-hover p-5">
+          <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Owner Actions</p>
+          <div className="mt-4 space-y-2">
+            <button onClick={() => navigate('/checkins')} className="w-full flex justify-between rounded-xl bg-navy text-white px-4 py-3 text-sm font-semibold hover:bg-navy-light transition">New check-in <span>→</span></button>
+            <button onClick={() => navigate('/bookings')} className="w-full flex justify-between rounded-xl bg-white border border-slate-200 px-4 py-3 text-sm font-semibold text-navy hover:border-gold transition">Bookings <span>→</span></button>
+            <button onClick={() => navigate('/settings')} className="w-full flex justify-between rounded-xl bg-white border border-slate-200 px-4 py-3 text-sm font-semibold text-navy hover:border-gold transition">Payment QR/settings <span>→</span></button>
+          </div>
+        </div>
+      </div>
+
       {/* Quick Search with Autocomplete */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-        <div className="max-w-2xl mx-auto flex gap-3 items-center">
+      <div className="premium-card lux-hover p-6">
+        <div className="max-w-2xl mx-auto flex flex-col xs:flex-row gap-3 xs:items-center">
           <GuestSearchInput
             value={searchTerm}
             onChange={setSearchTerm}
@@ -168,7 +235,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <button 
           onClick={() => navigate('/checkins')}
-          className="p-8 bg-white border border-slate-100 rounded-2xl hover:border-amber-500/50 transition-all flex items-center justify-between group shadow-sm hover:shadow-md"
+          className="p-8 premium-card lux-hover hover:border-amber-500/50 transition-all flex items-center justify-between group gold-sheen"
         >
           <div className="flex items-center gap-5">
             <div className="w-14 h-14 bg-slate-900 text-white rounded-xl flex items-center justify-center group-hover:bg-amber-600 transition-colors shadow-sm">
@@ -184,7 +251,7 @@ export default function Dashboard() {
         
         <button 
           onClick={() => navigate('/rooms?filter=available')}
-          className="p-8 bg-white border border-slate-100 rounded-2xl hover:border-amber-500/50 transition-all flex items-center justify-between group shadow-sm hover:shadow-md"
+          className="p-8 premium-card lux-hover hover:border-amber-500/50 transition-all flex items-center justify-between group gold-sheen"
         >
           <div className="flex items-center gap-5">
             <div className="w-14 h-14 bg-white border-2 border-slate-900 text-slate-900 rounded-xl flex items-center justify-center group-hover:border-amber-600 group-hover:text-amber-600 transition-colors shadow-sm">
@@ -200,7 +267,7 @@ export default function Dashboard() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/rooms?filter=available')}>
           <div className="absolute top-0 left-0 w-1 h-full bg-slate-900 group-hover:bg-amber-500 transition-colors"></div>
           <div className="flex justify-between items-center mb-4">
@@ -253,6 +320,9 @@ export default function Dashboard() {
                 const rows = [
                   { key: 'cash', label: 'Cash', color: 'bg-emerald-500' },
                   { key: 'upi', label: 'UPI', color: 'bg-violet-500' },
+                  { key: 'phonepe', label: 'PhonePe', color: 'bg-emerald-500' },
+                  { key: 'gpay', label: 'GPay', color: 'bg-green-500' },
+                  { key: 'paytm', label: 'Paytm', color: 'bg-sky-500' },
                   { key: 'card', label: 'Card', color: 'bg-blue-500' },
                   { key: 'bank_transfer', label: 'Bank Transfer', color: 'bg-cyan-600' },
                   { key: 'online', label: 'Online', color: 'bg-indigo-500' },
@@ -301,7 +371,7 @@ export default function Dashboard() {
                       </div>
                       <div className="text-right">
                         <p className="text-sm font-bold text-slate-900">{cat.available} Vacant</p>
-                        <p className="text-xs text-slate-500">{cat.occupied} Occupied</p>
+                        <p className="text-xs text-slate-500">{cat.occupied} Occupied · {cat.blocked || 0} Blocked · {cat.maintenance || 0} Maint.</p>
                       </div>
                     </div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -341,7 +411,7 @@ export default function Dashboard() {
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-semibold text-amber-600 bg-amber-50 px-3 py-1 rounded-full">
-                      {new Date(ch.expected_checkout).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                      {formatDateTime(ch.expected_checkout).replace(/^[^ ]+ /, '')}
                     </p>
                     <button 
                       onClick={() => navigate(`/rooms?room=${ch.room_id}`)}
@@ -382,13 +452,13 @@ export default function Dashboard() {
             <p className="text-slate-400 text-sm font-medium">No advance bookings in the next 7 days.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+          <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
             {advanceByDate.map((d) => {
               // Parse "YYYY-MM-DD" as a local date so we don't shift by a day
               // when the browser is east/west of UTC.
               const [yyyy, mm, dd] = d.date.split('-').map(Number)
               const dt = new Date(yyyy, mm - 1, dd)
-              const todayStr = new Date().toISOString().split('T')[0]
+              const todayStr = todayDateStringIST()
               const isToday = d.date === todayStr
               return (
                 <button

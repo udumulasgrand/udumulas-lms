@@ -35,7 +35,7 @@ load_dotenv()
 from .database import Base, engine, get_db
 from .routers import (auth, customers, rooms, checkins, alerts, reports,
                       settings, import_excel, agencies, partner_api,
-                      bookings, audit, agent)
+                      bookings, audit, agent, files)
 from .services.scheduler import start_scheduler, stop_scheduler
 
 # ─── Logging ──────────────────────────────────────────────────────────
@@ -125,8 +125,7 @@ def seed_initial_data():
                 db.add(Room(**r, status=RoomStatus.available))
             logger.info(f"Seeded {len(rooms_data)} rooms")
 
-        if db.query(Setting).count() == 0:
-            settings_data = [
+        settings_data = [
                 ("hotel_name", "Udumula's Grand", "hotel", "Hotel display name", False),
                 ("hotel_tagline", "Luxury Vacations Rooms and Suites", "hotel", "Hotel tagline", False),
                 ("hotel_address", "", "hotel", "Hotel postal address", False),
@@ -163,8 +162,20 @@ def seed_initial_data():
                 ("reminder_days_before", "1", "alerts", "Days before checkout to send reminder", False),
 
                 ("session_timeout_min", "480", "system", "Session timeout in minutes", False),
+                ("staff_token_expiry_hours", "12", "security", "Staff JWT/static-login session expiry in hours", False),
+                ("admin_token_expiry_hours", "12", "security", "Admin JWT session expiry in hours", False),
+                ("guest_signature_required", "true", "security", "Require customer digital signature during check-in", False),
+                ("guest_declaration_text", "I confirm the guest details are correct, accept lodge rules, and agree to pay the displayed charges.", "security", "Text shown above the guest signature pad", False),
                 ("max_login_attempts", "5", "system", "Max failed logins before lockout", False),
                 ("backup_enabled", "true", "system", "Enable automatic daily DB backup", False),
+                ("lockout_duration_minutes", "15", "system", "Account lockout duration after failed logins", False),
+                ("session_timeout_minutes", "480", "system", "Session timeout in minutes", False),
+                ("staff_remote_access_mode", "otp", "system", "Staff login outside lodge network: otp | block | allow", False),
+                ("lodge_network_cidrs", "", "system", "Trusted lodge Wi-Fi/static IP/CIDR list for staff login", False),
+                ("upi_id", "", "tariff", "Primary UPI ID shown during digital payment collection", False),
+                ("gpay_number", "", "tariff", "GPay collection mobile number", False),
+                ("phonepe_number", "", "tariff", "PhonePe collection mobile number", False),
+                ("paytm_number", "", "tariff", "Paytm collection mobile number", False),
 
                 # Partner / agency defaults
                 ("partner_default_commission_pct", "10", "partner", "Default commission % for new agencies", False),
@@ -186,10 +197,18 @@ def seed_initial_data():
                 ("agent_enabled", "true", "agent",
                  "Master toggle for the AI agent", False),
             ]
-            for key, val, group, desc, sensitive in settings_data:
+        # Additive / idempotent setting seeding: older deployments already have
+        # settings rows, so new security/payment keys must be inserted even when
+        # the table is not empty. Existing admin values are never overwritten.
+        inserted_settings = 0
+        for key, val, group, desc, sensitive in settings_data:
+            exists = db.query(Setting).filter(Setting.setting_key == key).first()
+            if not exists:
                 db.add(Setting(setting_key=key, setting_value=val,
                                setting_group=group, description=desc, is_sensitive=sensitive))
-            logger.info(f"Seeded {len(settings_data)} settings")
+                inserted_settings += 1
+        if inserted_settings:
+            logger.info(f"Seeded {inserted_settings} missing settings")
 
         if db.query(User).count() == 0:
             admin_pass = os.getenv("DEFAULT_ADMIN_PASSWORD", "Admin@1234")
@@ -275,8 +294,18 @@ else:
         allow_headers=["*"],
     )
 
+# ─── Sensitive uploads guard ─────────────────────────────────────────
+@app.middleware("http")
+async def protect_sensitive_uploads(request: Request, call_next):
+    path = request.url.path.replace("\\", "/")
+    if path.startswith("/uploads/id_proofs/") or path.startswith("/uploads/signatures/"):
+        return JSONResponse(status_code=403, content={"detail": "Protected customer document. Use /api/files with login."})
+    return await call_next(request)
+
+
 # ─── Static / uploads ─────────────────────────────────────────────────
 os.makedirs("uploads/id_proofs", exist_ok=True)
+os.makedirs("uploads/signatures", exist_ok=True)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 
@@ -304,6 +333,7 @@ app.include_router(agencies.router)
 app.include_router(audit.router)
 app.include_router(partner_api.router)
 app.include_router(agent.router)
+app.include_router(files.router)
 
 
 @app.get("/")

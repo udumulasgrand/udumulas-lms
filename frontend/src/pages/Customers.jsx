@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, User, Star, Ban, Phone, MapPin, Calendar, ChevronRight, X, Shield, AlertTriangle, Eye, RefreshCw, Edit2, LogOut, Upload } from "lucide-react";
-import { api, customersAPI } from "../services/api";
+import { api, customersAPI, openProtectedFile } from "../services/api";
 import { toast } from "react-toastify";
 import { useAuth } from "../context/AuthContext";
 import { formatDateTime, formatDate } from "../utils/datetime";
@@ -349,7 +349,7 @@ export default function Customers() {
                 );
               })()}
 
-              <div className="p-4 sm:p-6 grid grid-cols-2 sm:grid-cols-3 gap-4">
+              <div className="p-4 sm:p-6 grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-4">
                 <DetailItem icon={<Phone size={14} />} label="Phone" value={selected.phone} />
                 <DetailItem icon={<User size={14} />} label="ID Type" value={selected.id_type || "—"} />
                 <DetailItem icon={<Shield size={14} />} label="ID Number" value={selected.id_number || "—"} />
@@ -370,14 +370,13 @@ export default function Customers() {
                         {selected.id_proof_path.split('/').pop()}
                       </span>
                     </div>
-                    <a
-                      href={`/uploads/${selected.id_proof_path}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openProtectedFile(selected.id_proof_path)}
                       className="text-xs font-semibold text-navy hover:underline inline-flex items-center gap-1"
                     >
                       <Eye size={12} /> View
-                    </a>
+                    </button>
                   </div>
                 </div>
               )}
@@ -723,25 +722,25 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4"
+      className="modal-backdrop"
       onClick={(e) => e.target === e.currentTarget && attemptClose()}
     >
-      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-        <div className="bg-navy text-white px-6 py-4 flex items-center justify-between flex-shrink-0">
+      <div className="modal-box modal-box-lg">
+        <div className="modal-header bg-navy text-white">
           <h3 className="font-playfair text-lg font-bold">
             {step === 'form' ? 'Edit Guest Details' : 'Review Changes'}
           </h3>
           <button type="button" onClick={attemptClose} aria-label="Close" title="Close (Esc)"
-            className="text-white/70 hover:text-white hover:bg-white/10 rounded-full p-1.5 transition-colors">
+            className="modal-close-btn text-white/70 hover:text-white">
             <X size={18} />
           </button>
         </div>
 
-        <div className="overflow-y-auto flex-1">
+        <div className="modal-body">
         {step === 'form' ? (
-        <form onSubmit={handleReview} className="p-6 space-y-4">
+        <form onSubmit={handleReview} className="space-y-4">
           {/* Name */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase">First Name</label>
               <input type="text" required
@@ -758,7 +757,7 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
             </div>
           </div>
           {/* Phone + Email */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase">Phone</label>
               <input type="tel" required maxLength={10}
@@ -775,7 +774,7 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
             </div>
           </div>
           {/* ID Type + Number */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase">ID Type</label>
               <select
@@ -813,13 +812,13 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
             {customer.id_proof_path && !idFile && (
               <div className="flex items-center justify-between mt-1">
                 <p className="text-[10px] text-green-600">✓ ID image already on file</p>
-                <a href={`/uploads/${customer.id_proof_path}`} target="_blank" rel="noopener noreferrer"
-                  className="text-[10px] font-bold text-navy hover:underline">View existing →</a>
+                <button type="button" onClick={() => openProtectedFile(customer.id_proof_path)}
+                  className="text-[10px] font-bold text-navy hover:underline">View existing →</button>
               </div>
             )}
           </div>
           {/* Nationality + Gender */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase">Nationality</label>
               <input type="text"
@@ -848,7 +847,7 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
               value={form.address}
               onChange={e => setForm({ ...form, address: e.target.value })} />
           </div>
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <button type="button" onClick={attemptClose}
               className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">
               Cancel
@@ -863,10 +862,10 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
           </p>
         </form>
         ) : (
-        <div className="p-6 space-y-5">
+        <div className="space-y-5">
           <div className="bg-gray-50 rounded-xl p-5 border border-gray-100 space-y-3">
             <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">Changes to Save</p>
-            <div className="grid grid-cols-2 gap-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4">
               <div>
                 <p className="text-xs text-gray-400">Name</p>
                 <p className="text-sm font-semibold text-gray-800">{form.first_name} {form.last_name}</p>
@@ -904,7 +903,7 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
               </p>
             )}
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <button type="button" onClick={() => setStep('form')} disabled={loading}
               className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50 transition-colors">
               ← Back to Edit
@@ -920,12 +919,12 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
       </div>
 
       {showCloseConfirm && (
-        <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4"
+        <div className="modal-backdrop modal-backdrop-confirm"
           onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+          <div className="modal-box modal-box-sm p-4 sm:p-6">
             <h3 className="font-playfair text-lg font-bold text-navy">Discard changes?</h3>
             <p className="text-sm text-gray-600 mt-2">Your edits to this guest profile will be lost. Close anyway?</p>
-            <div className="flex gap-3 mt-5">
+            <div className="flex flex-col sm:flex-row gap-3 mt-5">
               <button type="button" onClick={() => setShowCloseConfirm(false)}
                 className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">
                 Keep Editing
@@ -943,8 +942,8 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
 }
 function CheckoutModal({ target, data, setData, loading, onClose, onConfirm }) {
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[70] p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+    <div className="modal-backdrop">
+      <div className="modal-box modal-box-sm p-4 sm:p-6">
         <div className="text-center mb-6">
           <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <LogOut size={28} className="text-red-600" />
@@ -956,7 +955,7 @@ function CheckoutModal({ target, data, setData, loading, onClose, onConfirm }) {
         </div>
 
         <div className="space-y-4 mb-8">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Addl. Charges (₹)</label>
               <input
@@ -985,13 +984,16 @@ function CheckoutModal({ target, data, setData, loading, onClose, onConfirm }) {
             >
               <option value="cash">Cash</option>
               <option value="card">Card</option>
-              <option value="upi">UPI / PhonePe</option>
+              <option value="upi">UPI / QR</option>
+              <option value="phonepe">PhonePe</option>
+              <option value="gpay">GPay</option>
+              <option value="paytm">Paytm</option>
               <option value="online">Online Transfer</option>
             </select>
           </div>
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex flex-col sm:flex-row gap-3">
           <button
             onClick={onClose}
             className="flex-1 py-3 border border-gray-200 rounded-xl text-gray-600 font-bold hover:bg-gray-50 transition-all"

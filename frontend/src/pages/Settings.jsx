@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Save, Upload, Eye, EyeOff, Hotel, Bell, IndianRupee, Settings as SettingsIcon, RefreshCw, CheckCircle, AlertTriangle, Wifi, Sparkles, X } from "lucide-react";
+import { Save, Upload, Eye, EyeOff, Hotel, Bell, IndianRupee, Settings as SettingsIcon, RefreshCw, CheckCircle, AlertTriangle, Wifi, Sparkles, X, Shield, Network } from "lucide-react";
 import { api } from "../services/api";
 import { toast } from "react-toastify";
 import { useSettings } from "../context/SettingsContext";
@@ -11,6 +11,7 @@ const SETTING_GROUPS = [
   { id: "tariff", label: "Tariff & GST", icon: <IndianRupee size={16} /> },
   { id: "alerts", label: "Alerts & Notifications", icon: <Bell size={16} /> },
   { id: "agent", label: "AI Agent", icon: <Sparkles size={16} /> },
+  { id: "security", label: "Security", icon: <Shield size={16} /> },
   { id: "system", label: "System", icon: <SettingsIcon size={16} /> },
 ];
 
@@ -29,10 +30,12 @@ export default function Settings() {
   const [logoFile, setLogoFile] = useState(null);
   const [testingAlert, setTestingAlert] = useState(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [securityStatus, setSecurityStatus] = useState(null);
   const logoRef = useRef();
 
   useEffect(() => {
     fetchSettings();
+    fetchSecurityStatus();
   }, []);
 
   const fetchSettings = async () => {
@@ -46,6 +49,15 @@ export default function Settings() {
       toast.error("Failed to load settings");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchSecurityStatus = async () => {
+    if (!isAdmin) return;
+    try {
+      setSecurityStatus(await api.get("/auth/security-status"));
+    } catch {
+      setSecurityStatus(null);
     }
   };
 
@@ -82,6 +94,7 @@ export default function Settings() {
       await refreshSettings();
       toast.success("Settings saved successfully!");
       fetchSettings();
+      fetchSecurityStatus();
     } catch (err) {
       // Surface the real error so admin can see if e.g. tariff value is invalid.
       const msg = err?.message || err?.data?.detail || "Failed to save settings";
@@ -230,11 +243,21 @@ export default function Settings() {
               {activeGroup === "tariff" && (
                 <div className="p-6 space-y-6">
                   <SectionHeader title="Tariff & GST Configuration" desc="Room pricing and tax settings" />
-                  <div className="grid grid-cols-2 gap-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <SettingInput label="Deluxe AC Rate (₹/night)" type="number" value={s("tariff_deluxe_ac")} onChange={v => updateSetting("tariff_deluxe_ac", v)} disabled={!isAdmin} />
                     <SettingInput label="AC Rate (₹/night)" type="number" value={s("tariff_ac")} onChange={v => updateSetting("tariff_ac", v)} disabled={!isAdmin} />
                     <SettingInput label="Non-AC Rate (₹/night)" type="number" value={s("tariff_non_ac")} onChange={v => updateSetting("tariff_non_ac", v)} disabled={!isAdmin} />
                     <SettingInput label="House (301) Rate (₹/night)" type="number" value={s("tariff_house")} onChange={v => updateSetting("tariff_house", v)} disabled={!isAdmin} />
+                  </div>
+
+                  <div className="border-t border-gray-100 pt-5 space-y-4">
+                    <SectionHeader title="Digital Payment Collection" desc="Shown to reception during UPI, PhonePe, GPay, and Paytm collection." />
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                      <SettingInput label="Primary UPI ID" value={s("upi_id")} onChange={v => updateSetting("upi_id", v)} disabled={!isAdmin} />
+                      <SettingInput label="PhonePe Number" value={s("phonepe_number")} onChange={v => updateSetting("phonepe_number", v)} disabled={!isAdmin} />
+                      <SettingInput label="GPay Number" value={s("gpay_number")} onChange={v => updateSetting("gpay_number", v)} disabled={!isAdmin} />
+                      <SettingInput label="Paytm Number" value={s("paytm_number")} onChange={v => updateSetting("paytm_number", v)} disabled={!isAdmin} />
+                    </div>
                   </div>
                   <div className="border-t border-gray-100 pt-5 space-y-4">
                     <SectionHeader title="GST Settings" desc="Goods and Services Tax configuration" />
@@ -280,7 +303,7 @@ export default function Settings() {
                       <ToggleSwitch value={bool("sms_enabled")} onChange={v => updateSetting("sms_enabled", String(v))} disabled={!isAdmin} />
                     </div>
                     {bool("sms_enabled") && (
-                      <div className="pl-4 border-l-2 border-blue-100 grid grid-cols-2 gap-4">
+                      <div className="pl-4 border-l-2 border-blue-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="col-span-2">
                           <label className="block text-xs font-medium text-gray-600 mb-1">SMS Provider</label>
                           <select
@@ -337,7 +360,7 @@ export default function Settings() {
                       <ToggleSwitch value={bool("email_enabled")} onChange={v => updateSetting("email_enabled", String(v))} disabled={!isAdmin} />
                     </div>
                     {bool("email_enabled") && (
-                      <div className="pl-4 border-l-2 border-purple-100 grid grid-cols-2 gap-4">
+                      <div className="pl-4 border-l-2 border-purple-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <SettingInput label="SMTP Host" value={s("smtp_host")} onChange={v => updateSetting("smtp_host", v)} disabled={!isAdmin} />
                         <SettingInput label="SMTP Port" type="number" value={s("smtp_port")} onChange={v => updateSetting("smtp_port", v)} disabled={!isAdmin} />
                         <SettingInput label="SMTP Username" value={s("smtp_username")} onChange={v => updateSetting("smtp_username", v)} disabled={!isAdmin} />
@@ -390,11 +413,104 @@ export default function Settings() {
                 />
               )}
 
+              {/* Security */}
+              {activeGroup === "security" && (
+                <div className="p-6 space-y-6">
+                  <SectionHeader title="Remote Staff Login Security" desc="Protect reception/staff access when someone opens the app outside the lodge Wi-Fi or approved static IP." />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">Current access IP</p>
+                      <p className="font-mono text-sm font-bold text-amber-900 mt-1">{securityStatus?.client_ip || "Unknown"}</p>
+                      <p className="text-xs text-amber-700 mt-2">
+                        {securityStatus?.inside_lodge_network ? "This IP matches the lodge/trusted network." : "This IP is outside or no trusted network is configured."}
+                      </p>
+                      <p className="text-[10px] text-amber-700 mt-2 uppercase font-bold">Staff token: {securityStatus?.staff_token_expiry_hours || s("staff_token_expiry_hours") || "12"}h</p>
+                    </div>
+                    <div className="rounded-2xl border border-navy/10 bg-navy/5 p-4 lg:col-span-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-navy">Recommended setup</p>
+                      <p className="text-sm text-gray-600 mt-1">Add your lodge broadband static IP or Wi‑Fi CIDR below. Staff outside that network must use PIN/SMS/admin OTP, or can be fully blocked.</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1.5">Outside-Lodge Staff Access</label>
+                      <select
+                        value={s("staff_remote_access_mode") || "otp"}
+                        onChange={e => updateSetting("staff_remote_access_mode", e.target.value)}
+                        disabled={!isAdmin}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white disabled:bg-gray-50"
+                      >
+                        <option value="otp">Allow only after PIN/SMS/Admin OTP</option>
+                        <option value="block">Block staff outside lodge network</option>
+                        <option value="allow">Allow without network restriction</option>
+                      </select>
+                    </div>
+                    <SettingInput label="Admin Phone for login OTP" value={s("admin_phone")} onChange={v => updateSetting("admin_phone", v)} disabled={!isAdmin} />
+                    <SettingInput label="Staff Token Expiry (hours)" type="number" value={s("staff_token_expiry_hours") || "12"} onChange={v => updateSetting("staff_token_expiry_hours", v)} disabled={!isAdmin} />
+                    <SettingInput label="Admin Token Expiry (hours)" type="number" value={s("admin_token_expiry_hours") || "12"} onChange={v => updateSetting("admin_token_expiry_hours", v)} disabled={!isAdmin} />
+                  </div>
+
+                  <div className="rounded-2xl border border-green-100 bg-green-50 p-4 space-y-4">
+                    <SectionHeader title="Customer Check-in Security" desc="Signature and declaration controls used by reception while checking in guests." />
+                    <ToggleSetting
+                      label="Require Customer Signature"
+                      desc="Reception cannot complete check-in until the guest signs on-screen."
+                      value={bool("guest_signature_required") || s("guest_signature_required") === ""}
+                      onChange={v => updateSetting("guest_signature_required", String(v))}
+                      disabled={!isAdmin}
+                    />
+                    <SettingTextArea
+                      label="Guest Declaration / House Rules Text"
+                      value={s("guest_declaration_text") || "I confirm the guest details are correct, accept lodge rules, and agree to pay the displayed charges."}
+                      onChange={v => updateSetting("guest_declaration_text", v)}
+                      disabled={!isAdmin}
+                    />
+                  </div>
+
+                  <SettingTextArea
+                    label="Trusted Lodge IPs / CIDR"
+                    value={s("lodge_network_cidrs")}
+                    onChange={v => updateSetting("lodge_network_cidrs", v)}
+                    disabled={!isAdmin}
+                    placeholder="Example: 49.37.10.22 or 192.168.1.0/24
+One per line or comma-separated"
+                  />
+
+                  <div className="border-t border-gray-100 pt-5">
+                    <div className="flex items-center justify-between mb-3">
+                      <SectionHeader title="Recent Login Attempts" desc="Useful for identifying unknown staff access or wrong-password attempts." />
+                      <button onClick={fetchSecurityStatus} className="text-xs font-semibold text-navy hover:text-gold flex items-center gap-1"><RefreshCw size={12} /> Refresh</button>
+                    </div>
+                    <div className="rounded-2xl border border-gray-100 overflow-hidden">
+                      {(securityStatus?.recent_attempts || []).length === 0 ? (
+                        <p className="text-sm text-gray-400 p-4">No recent attempts found.</p>
+                      ) : (
+                        <div className="divide-y divide-gray-100">
+                          {securityStatus.recent_attempts.slice(0, 8).map((a, idx) => (
+                            <div key={idx} className="flex items-center justify-between px-4 py-3 text-sm">
+                              <div>
+                                <p className="font-semibold text-navy">@{a.username || "unknown"}</p>
+                                <p className="text-xs text-gray-400 font-mono">{a.ip_address}</p>
+                              </div>
+                              <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${a.success ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
+                                {a.success ? "Passed" : "Failed"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* System */}
               {activeGroup === "system" && (
                 <div className="p-6 space-y-6">
                   <SectionHeader title="System Configuration" desc="Backup, security, and operational settings" />
-                  <div className="grid grid-cols-2 gap-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <SettingInput label="Max Login Attempts" type="number" value={s("max_login_attempts")} onChange={v => updateSetting("max_login_attempts", v)} disabled={!isAdmin} />
                     <SettingInput label="Lockout Duration (min)" type="number" value={s("lockout_duration_minutes")} onChange={v => updateSetting("lockout_duration_minutes", v)} disabled={!isAdmin} />
                     <SettingInput label="Session Timeout (min)" type="number" value={s("session_timeout_minutes")} onChange={v => updateSetting("session_timeout_minutes", v)} disabled={!isAdmin} />
@@ -429,15 +545,15 @@ export default function Settings() {
 
       {/* Settings Preview Modal */}
       {showPreview && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="bg-navy text-white px-6 py-4 flex items-center justify-between">
+        <div className="modal-backdrop">
+          <div className="modal-box modal-box-md">
+            <div className="modal-header bg-navy text-white">
               <h3 className="font-playfair text-lg font-bold">Review Settings Changes</h3>
-              <button onClick={() => setShowPreview(false)} className="text-white/70 hover:text-white">
+              <button onClick={() => setShowPreview(false)} className="modal-close-btn text-white/70 hover:text-white">
                 <X size={18} />
               </button>
             </div>
-            <div className="p-6 space-y-5">
+            <div className="modal-body space-y-5">
               <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 max-h-64 overflow-y-auto">
                 {logoFile && (
                   <div className="flex items-center justify-between py-2 border-b border-gray-200 last:border-0">
@@ -452,7 +568,7 @@ export default function Settings() {
                   </div>
                 ))}
               </div>
-              <div className="flex gap-3">
+              <div className="flex flex-col sm:flex-row gap-3">
                 <button onClick={() => setShowPreview(false)} className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">
                   Cancel
                 </button>
@@ -487,6 +603,22 @@ function SettingInput({ label, type = "text", value, onChange, disabled, classNa
         onChange={e => onChange(e.target.value)}
         disabled={disabled}
         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white disabled:bg-gray-50 disabled:text-gray-400"
+      />
+    </div>
+  );
+}
+
+function SettingTextArea({ label, value, onChange, disabled, placeholder = "" }) {
+  return (
+    <div>
+      <label className="block text-xs font-medium text-gray-500 mb-1.5">{label}</label>
+      <textarea
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        disabled={disabled}
+        rows={4}
+        placeholder={placeholder}
+        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white disabled:bg-gray-50 disabled:text-gray-400 resize-y"
       />
     </div>
   );
@@ -565,8 +697,8 @@ function ChangePasswordSection() {
     }
     setChanging(true);
     try {
-      await api.post("/auth/change-password", {
-        current_password: form.current_password,
+      await api.put("/auth/change-password", {
+        old_password: form.current_password,
         new_password: form.new_password,
       });
       toast.success("Password changed successfully!");
@@ -713,7 +845,7 @@ function AIAgentSection({ s, bool, updateSetting, showSecrets, setShowSecrets, i
       {/* Provider selection */}
       <div className="border-t border-gray-100 pt-5">
         <h4 className="text-sm font-semibold text-navy mb-3">LLM Provider</h4>
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1.5">
               Provider
@@ -759,7 +891,7 @@ function AIAgentSection({ s, bool, updateSetting, showSecrets, setShowSecrets, i
             </span>
           )}
         </h4>
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <SecretInput
             label="Anthropic API Key"
             settingKey="agent_anthropic_key"
@@ -792,7 +924,7 @@ function AIAgentSection({ s, bool, updateSetting, showSecrets, setShowSecrets, i
             </span>
           )}
         </h4>
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <SecretInput
             label="OpenAI API Key"
             settingKey="agent_openai_key"
