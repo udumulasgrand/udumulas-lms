@@ -4,7 +4,7 @@ import { toast } from 'react-toastify'
 import { BedDouble, Wifi, Thermometer, Tv, RefreshCw, Filter } from 'lucide-react'
 import CheckinModal from '../components/checkins/CheckinModal'
 import RoomDetailModal from '../components/rooms/RoomDetailModal'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import AddRoomModal from '../components/rooms/AddRoomModal'
 
 const STATUS_CONFIG = {
@@ -20,30 +20,59 @@ const ROOM_TYPE_ICONS = {
 }
 
 export default function Rooms() {
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  const urlParams = new URLSearchParams(location.search)
   const [rooms, setRooms] = useState([])
   const [allRooms, setAllRooms] = useState([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState('all')
-  const [typeFilter, setTypeFilter] = useState('all')
+  const [filter, setFilter] = useState(urlParams.get('filter') || 'all')
+  const [typeFilter, setTypeFilter] = useState(urlParams.get('type') || 'all')
   const [floorFilter, setFloorFilter] = useState('all')
   const [checkinModal, setCheckinModal] = useState(null)  // room to checkin
   const [detailModal, setDetailModal] = useState(null)    // occupied room
   const [showAddModal, setShowAddModal] = useState(false)
-  const location = useLocation()
+
+  // Sync state when deep link URL changes
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const uFilter = params.get('filter')
+    const uType = params.get('type')
+    if (uFilter && uFilter !== filter) setFilter(uFilter)
+    if (uType && uType !== typeFilter) setTypeFilter(uType)
+  }, [location.search])
+
+  const handleFilterSelect = (newFilter) => {
+    setFilter(newFilter)
+    const params = new URLSearchParams(location.search)
+    if (newFilter === 'all') {
+      params.delete('filter')
+    } else {
+      params.set('filter', newFilter)
+    }
+    const q = params.toString()
+    navigate({ search: q ? `?${q}` : '' }, { replace: true })
+  }
+
+  const handleTypeSelect = (newType) => {
+    setTypeFilter(newType)
+    const params = new URLSearchParams(location.search)
+    if (newType === 'all') {
+      params.delete('type')
+    } else {
+      params.set('type', newType)
+    }
+    const q = params.toString()
+    navigate({ search: q ? `?${q}` : '' }, { replace: true })
+  }
 
   const fetchRooms = useCallback(async () => {
     setLoading(true)
     try {
       const params = {}
-      const urlParams = new URLSearchParams(location.search)
-      const urlFilter = urlParams.get('filter')
-      const urlType = urlParams.get('type')
-      
-      const activeFilter = urlFilter || filter
-      const activeType = urlType || typeFilter
-      
-      if (activeFilter !== 'all') params.status = activeFilter
-      if (activeType !== 'all') params.type = activeType
+      if (filter !== 'all') params.status = filter
+      if (typeFilter !== 'all') params.type = typeFilter
       if (floorFilter !== 'all') params.floor = floorFilter
       
       const [res, allRes] = await Promise.all([
@@ -52,16 +81,12 @@ export default function Rooms() {
       ])
       setRooms(res.data || [])
       setAllRooms(allRes.data || [])
-      
-      // Update state to match URL
-      if (urlFilter) setFilter(urlFilter)
-      if (urlType) setTypeFilter(urlType)
     } catch {
       toast.error('Failed to load rooms')
     } finally {
       setLoading(false)
     }
-  }, [filter, typeFilter, floorFilter, location.search])
+  }, [filter, typeFilter, floorFilter])
 
   useEffect(() => {
     fetchRooms()
@@ -123,10 +148,13 @@ export default function Rooms() {
       {/* Legend */}
       <div className="flex flex-wrap gap-x-4 gap-y-2 text-[11px] sm:text-xs bg-white/50 p-3 rounded-xl border border-gray-100">
         {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
-          <div key={key} className="flex items-center gap-1.5">
+          <button key={key} onClick={() => handleFilterSelect(filter === key ? 'all' : key)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+              filter === key ? 'bg-white shadow border border-gray-200 ring-2 ring-navy/20 font-bold' : 'hover:bg-gray-100/80 font-medium text-gray-600'
+            }`}>
             <div className={`w-2.5 h-2.5 rounded-full ${cfg.dot}`} />
-            <span className="text-gray-600 font-medium">{cfg.label} ({statCounts[key] || 0})</span>
-          </div>
+            <span>{cfg.label} ({statCounts[key] || 0})</span>
+          </button>
         ))}
       </div>
 
@@ -137,7 +165,7 @@ export default function Rooms() {
             <Filter size={14} className="text-gray-400 flex-shrink-0" />
             <div className="flex gap-2">
               {['all', 'available', 'occupied', 'checkout_due', 'maintenance', 'blocked'].map(f => (
-                <button key={f} onClick={() => setFilter(f)}
+                <button key={f} onClick={() => handleFilterSelect(f)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
                     filter === f ? 'bg-navy text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}>
@@ -149,7 +177,7 @@ export default function Rooms() {
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 border-t border-gray-50 pt-3">
              <div className="flex gap-2">
               {['all', 'deluxe_ac', 'ac', 'non_ac', 'house'].map(t => (
-                <button key={t} onClick={() => setTypeFilter(t)}
+                <button key={t} onClick={() => handleTypeSelect(t)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
                     typeFilter === t ? 'bg-gold text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}>
