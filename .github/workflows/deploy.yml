@@ -150,13 +150,9 @@ jobs:
             echo '--- Disk before build ---'; df -h /
 
             # --- Network Healing ---
-            echo 'Applying network healing (IPv4 preference + MTU clamp)...'
+            echo 'Applying network healing (IPv4 preference)...'
             if [ -f /etc/gai.conf ]; then
               sudo sed -i 's/#precedence ::ffff:0:0\/96  100/precedence ::ffff:0:0\/96  100/' /etc/gai.conf || true
-            fi
-            DEFAULT_IF=\$(ip route show default | awk '{print \$5}' | head -n 1)
-            if [ -n \"\${DEFAULT_IF}\" ]; then
-              sudo ip link set dev \"\${DEFAULT_IF}\" mtu 1420 || true
             fi
 
             # Test internet connectivity to Docker Hub
