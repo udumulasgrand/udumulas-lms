@@ -80,8 +80,8 @@ resource "aws_iam_role_policy" "s3" {
 # Scoped SSM read for this env's parameters + KMS decrypt for SecureString
 data "aws_iam_policy_document" "ssm" {
   statement {
-    sid       = "ReadParams"
-    actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
+    sid     = "ReadParams"
+    actions = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
     resources = [
       "arn:aws:ssm:${var.aws_region}:${var.account_id}:parameter/${var.project}/${var.environment}/*"
     ]

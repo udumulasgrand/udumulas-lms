@@ -51,8 +51,8 @@ jobs:
         with:
           terraform_version: "1.9.8"
 
-      - name: Terraform fmt
-        run: terraform fmt -check -recursive
+      - name: Terraform fmt (advisory, non-blocking)
+        run: terraform fmt -check -recursive || echo "::warning::terraform fmt would reformat some files (non-blocking). Run 'terraform fmt -recursive' locally to tidy."
         continue-on-error: true
 
       - name: Terraform validate

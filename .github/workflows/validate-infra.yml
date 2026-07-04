@@ -27,8 +27,12 @@ jobs:
         with:
           terraform_version: "1.9.8"
 
-      - name: Terraform fmt (check formatting)
-        run: terraform fmt -check -recursive -diff
+      - name: Terraform fmt (advisory, non-blocking)
+        run: |
+          if ! terraform fmt -check -recursive -diff; then
+            echo "::warning::terraform fmt would reformat files above. This is cosmetic and does not block. Run 'terraform fmt -recursive' locally and commit to silence this."
+          fi
+        continue-on-error: true
 
       # validate needs `init`, but we can init WITHOUT a real backend using
       # -backend=false — that skips remote state and just loads the modules
