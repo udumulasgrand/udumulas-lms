@@ -1,24 +1,20 @@
-name: Pipeline (select source)
+name: Pipeline
 
 # ════════════════════════════════════════════════════════════════════
-#  Single controlled entry point. You choose WHAT to run:
+#  THE pipeline. One file, everything in it — no other workflows.
 #
-#    source = infra  → provision/update infrastructure ONLY (Terraform)
-#    source = code   → build + deploy the APPLICATION ONLY
-#    source = both   → infra first, then code
+#  You choose WHAT to run and WHERE:
+#    source        = infra | database | code | all
+#    environment   = any target name (staging, production, dev, ...) with
+#                    a matching infra/envs/<name>.tfvars
+#    aws_account_id= the 12-digit AWS account to deploy into
+#    infra_action  = plan | apply   (used when source includes infra)
 #
-#  Plus:
-#    environment = staging | production
-#    infra_action = plan | apply   (only used when source includes infra)
+#  Order when source = all:  tests → infra → database → code.
+#  Tests always run first; if they fail, nothing deploys.
+#  Auth is GitHub OIDC (no static keys); the account is a parameter.
 #
-#  Tests always run first. If they fail, nothing deploys.
-#  Production deploys still pass through the approval gate (environment
-#  protection on 'production').
-#
-#  This does not replace the automatic workflows:
-#    • push develop → deploy-v2.yml (fast staging)
-#    • push main    → release.yml   (staging → approval → prod)
-#  It's the MANUAL, pick-what-you-want control surface for infra + code.
+#  This is the ONLY workflow. Run it from Actions → Pipeline → Run.
 # ════════════════════════════════════════════════════════════════════
 
 on:
@@ -31,12 +27,12 @@ on:
         type: choice
         options: [infra, database, code, all]
       environment:
-        description: "Target name (any lowercase slug: staging, production, dev, client-a, demo). Must have a matching envs/<name>.tfvars."
+        description: "Target name (lowercase slug: staging, production, dev, client-a). Needs a matching infra/envs/<name>.tfvars."
         required: true
         default: staging
         type: string
       aws_account_id:
-        description: "Target AWS account ID to deploy into. Required — this is what lets the SAME source deploy to ANY account."
+        description: "Target AWS account ID (12 digits). Lets the SAME source deploy to ANY account."
         required: true
         type: string
       infra_action:
@@ -50,18 +46,56 @@ concurrency:
   group: pipeline-${{ github.event.inputs.environment }}
   cancel-in-progress: false
 
-# OIDC: allow the workflow to request a GitHub identity token so it can
-# assume an AWS role with NO stored static keys.
 permissions:
   id-token: write
   contents: read
 
 jobs:
-  # ── Tests always run first and gate everything ────────────────────
+  # ══════════════════════════════════════════════════════════════════
+  #  TESTS — always run first, gate everything.
+  # ══════════════════════════════════════════════════════════════════
   tests:
-    uses: ./.github/workflows/tests.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-  # ── Infra: only when source is 'infra' or 'both' ──────────────────
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend deps
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run pytest
+        working-directory: backend
+        env:
+          CONFIG_SOURCE: env
+          STORAGE_BACKEND: local
+        run: pytest tests/ -q --tb=short
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform fmt (advisory, non-blocking)
+        working-directory: infra
+        run: terraform fmt -check -recursive || echo "::warning::terraform fmt would reformat files (non-blocking). Run 'terraform fmt -recursive' locally."
+        continue-on-error: true
+
+      - name: Terraform validate
+        working-directory: infra
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  # ══════════════════════════════════════════════════════════════════
+  #  INFRA — Terraform. Runs for source = infra | all.
+  # ══════════════════════════════════════════════════════════════════
   infra:
     needs: tests
     if: github.event.inputs.source == 'infra' || github.event.inputs.source == 'all'
@@ -81,40 +115,27 @@ jobs:
 
       - name: Validate target config exists
         run: |
-          TFVARS="infra/envs/${{ github.event.inputs.environment }}.tfvars"
+          TFVARS="envs/${{ github.event.inputs.environment }}.tfvars"
           if [ ! -f "$TFVARS" ]; then
             echo "✗ No tfvars for target '${{ github.event.inputs.environment }}'."
-            echo "  Create $TFVARS (copy infra/envs/TEMPLATE.tfvars.example) and commit it."
-            echo "  This is how the SAME source targets a new account: one tfvars per target."
+            echo "  Create infra/$TFVARS (copy infra/envs/TEMPLATE.tfvars.example) and commit it."
             exit 1
           fi
-          # Account ID must be 12 digits.
           case "${{ github.event.inputs.aws_account_id }}" in
             [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) : ;;
             *) echo "✗ aws_account_id must be a 12-digit AWS account number."; exit 1 ;;
           esac
           echo "✓ target '${{ github.event.inputs.environment }}' → account ${{ github.event.inputs.aws_account_id }}"
 
-      # Resolve the TARGET ACCOUNT. Priority:
-      #   1. the aws_account_id input (if you typed one)
-      #   2. the environment's AWS_ACCOUNT_ID secret
-      # The role name is fixed (created by the bootstrap), so the role ARN
-      # is fully determined by the account — that is how the account becomes
-      # a parameter.
       - name: Resolve target account and role
         id: acct
         run: |
           ACCT="${{ github.event.inputs.aws_account_id }}"
           [ -n "$ACCT" ] || ACCT="${{ secrets.AWS_ACCOUNT_ID }}"
-          if [ -z "$ACCT" ]; then
-            echo "✗ No target account. Provide the aws_account_id input or set the AWS_ACCOUNT_ID secret for this environment."
-            exit 1
-          fi
+          [ -n "$ACCT" ] || { echo "✗ No target account."; exit 1; }
           echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
           echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
-          echo "Target account: $ACCT"
 
-      # Assume that account's role via OIDC — no static keys anywhere.
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -130,8 +151,8 @@ jobs:
         env:
           AWS_REGION: ${{ secrets.AWS_REGION }}
           AWS_ACCOUNT_ID: ${{ steps.acct.outputs.account_id }}
-          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
-          TF_LOCK_TABLE: ${{ secrets.TF_LOCK_TABLE }}
+          TF_STATE_BUCKET: udumulas-lms-tfstate-${{ steps.acct.outputs.account_id }}
+          TF_LOCK_TABLE: udumulas-lms-tflock
         run: bash ../scripts/preflight-check.sh
 
       - name: Terraform init
@@ -160,8 +181,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ── Database: apply schema migrations. Runs for 'database' or 'all'.
-  #  Ordering: waits for infra (so the DB exists) when infra also ran.
+  # ══════════════════════════════════════════════════════════════════
+  #  DATABASE — versioned migrations. Runs for source = database | all.
+  #  Waits for infra when infra also ran.
+  # ══════════════════════════════════════════════════════════════════
   database:
     needs: [tests, infra]
     if: |
@@ -189,14 +212,16 @@ jobs:
           role-to-assume: ${{ steps.acct.outputs.role_arn }}
           aws-region: ${{ secrets.AWS_REGION }}
 
-      # RDS is private (in-VPC, no public access). The runner can't reach it
-      # directly, so migrations run FROM the app EC2 box (which is in the VPC
-      # and has the SSM read + network path). We SSH in and run the migration
-      # runner there, pulling DATABASE_URL from SSM.
-      - name: Read infra outputs (app host)
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      # RDS is private, so migrations run FROM the app EC2 box (in the VPC).
+      - name: Read infra outputs (app host + db details)
         id: infra
+        working-directory: infra
         run: |
-          cd infra
           terraform init -input=false \
             -backend-config="bucket=udumulas-lms-tfstate-${{ steps.acct.outputs.account_id }}" \
             -backend-config="key=udumulas-lms/${{ github.event.inputs.environment }}/terraform.tfstate" \
@@ -209,11 +234,6 @@ jobs:
           echo "db_username=$(terraform output -raw db_username 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
           echo "db_port=$(terraform output -raw db_port 2>/dev/null || echo '5432')" >> "$GITHUB_OUTPUT"
           echo "ssm_prefix=$(terraform output -raw ssm_prefix 2>/dev/null || echo '/udumulas-lms/${{ github.event.inputs.environment }}')" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "1.9.8"
 
       - name: Set up SSH to app box
         run: |
@@ -229,10 +249,8 @@ jobs:
       - name: Copy migrations to app box and run them
         run: |
           USER="${{ secrets.EC2_USER }}"
-          # Ship the db/ dir (migrations + runner) to the box.
           rsync -avz -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no" \
             db/ "${USER}@${APP_HOST}:/opt/udumulas-lms/db/"
-          # Run migrations there — DATABASE_URL is pulled from SSM by the runner.
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${USER}@${APP_HOST}" "
             cd /opt/udumulas-lms
             SSM_PREFIX='${{ steps.infra.outputs.ssm_prefix }}' \
@@ -240,9 +258,6 @@ jobs:
             bash db/run-migrations.sh
           "
 
-      # After the DB is migrated, hand back the connection info so you can
-      # connect from your laptop — including the SSH-tunnel recipe, since
-      # RDS is private and not reachable directly from the internet.
       - name: Publish database connection info
         run: |
           RDS="${{ steps.infra.outputs.rds_endpoint }}"
@@ -255,9 +270,8 @@ jobs:
           {
             echo "## Database ready — how to connect from your laptop"
             echo ""
-            echo "RDS is private (in-VPC, not public), so connect through an SSH tunnel"
-            echo "via the app server. All values below come from Terraform outputs —"
-            echo "nothing is hardcoded."
+            echo "RDS is private (in-VPC). Connect through an SSH tunnel via the app"
+            echo "server. All values come from Terraform outputs — nothing hardcoded."
             echo ""
             echo "**1. Open a tunnel** (local ${LOCALPORT} → RDS:${DBPORT} through the app box):"
             echo '```bash'
@@ -266,10 +280,8 @@ jobs:
             echo ""
             echo "**2. In another terminal, fetch the password and connect:**"
             echo '```bash'
-            echo "# get the full connection string from SSM (needs AWS creds for this account):"
             echo "aws ssm get-parameter --name ${{ steps.infra.outputs.ssm_prefix }}/DATABASE_URL \\"
             echo "  --with-decryption --query Parameter.Value --output text --region ${{ secrets.AWS_REGION }}"
-            echo "# then connect through the tunnel (host becomes localhost:${LOCALPORT}):"
             echo "psql 'postgresql://${DBUSER}:<password>@localhost:${LOCALPORT}/${DBNAME}'"
             echo '```'
             echo ""
@@ -283,9 +295,10 @@ jobs:
             echo "| Tunnel via | ${USER}@${HOST:-<app-ip>} |"
             echo "| Local tunnel port | ${LOCALPORT} |"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "Connection info written to the run summary."
 
-  # ── Build image: only when source is 'code' or 'all' ─────────────
+  # ══════════════════════════════════════════════════════════════════
+  #  BUILD — build + push images to ECR. Runs for source = code | all.
+  # ══════════════════════════════════════════════════════════════════
   build:
     needs: tests
     if: github.event.inputs.source == 'code' || github.event.inputs.source == 'all'
@@ -301,10 +314,7 @@ jobs:
         run: |
           ACCT="${{ github.event.inputs.aws_account_id }}"
           [ -n "$ACCT" ] || ACCT="${{ secrets.AWS_ACCOUNT_ID }}"
-          if [ -z "$ACCT" ]; then
-            echo "✗ No target account. Provide aws_account_id input or set AWS_ACCOUNT_ID secret."
-            exit 1
-          fi
+          [ -n "$ACCT" ] || { echo "✗ No target account."; exit 1; }
           echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
           echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
 
@@ -328,8 +338,6 @@ jobs:
       - name: Compute image references
         id: refs
         run: |
-          # Registry is derived from the ASSUMED account, so images always
-          # land in the target account's ECR — no hardcoded account.
           REG="${{ steps.acct.outputs.account_id }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com"
           SHA="${GITHUB_SHA::7}"
           echo "backend_image=$REG/udumulas-lms-backend:$SHA"   >> "$GITHUB_OUTPUT"
@@ -348,8 +356,10 @@ jobs:
             --build-arg VITE_API_URL=/api -f frontend/Dockerfile frontend
           docker push "$REG/udumulas-lms-frontend:$SHA"
 
-  # ── Deploy code: runs after build AND database. Ordering across the
-  #  whole pipeline is infra → database → code.
+  # ══════════════════════════════════════════════════════════════════
+  #  DEPLOY — pull images + roll the stack on EC2. Runs after build,
+  #  and after infra + database when those ran. Auto-rolls-back on fail.
+  # ══════════════════════════════════════════════════════════════════
   deploy:
     needs: [build, infra, database]
     if: |
@@ -357,10 +367,236 @@ jobs:
       needs.build.result == 'success' &&
       (needs.infra.result == 'success' || needs.infra.result == 'skipped') &&
       (needs.database.result == 'success' || needs.database.result == 'skipped')
-    uses: ./.github/workflows/deploy-reusable.yml
-    with:
-      environment: ${{ github.event.inputs.environment }}
-      backend_image: ${{ needs.build.outputs.backend_image }}
-      frontend_image: ${{ needs.build.outputs.frontend_image }}
-      aws_account_id: ${{ github.event.inputs.aws_account_id }}
-    secrets: inherit
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    env:
+      EC2_USER: ${{ secrets.EC2_USER }}
+      APP_DIR: /opt/udumulas-lms
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      BACKEND_IMAGE: ${{ needs.build.outputs.backend_image }}
+      FRONTEND_IMAGE: ${{ needs.build.outputs.frontend_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve target account and role
+        id: acct
+        run: |
+          ACCT="${{ github.event.inputs.aws_account_id }}"
+          [ -n "$ACCT" ] || ACCT="${{ secrets.AWS_ACCOUNT_ID }}"
+          [ -n "$ACCT" ] || { echo "✗ No target account."; exit 1; }
+          echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
+          echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.acct.outputs.role_arn }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Show deployment plan (components)
+        run: |
+          {
+            echo "## Deploying to \`${{ github.event.inputs.environment }}\`"
+            echo ""
+            echo "| Component | Value |"
+            echo "|---|---|"
+            echo "| Environment | ${{ github.event.inputs.environment }} |"
+            echo "| Account | ${{ steps.acct.outputs.account_id }} |"
+            echo "| Backend image | \`${BACKEND_IMAGE}\` |"
+            echo "| Frontend image | \`${FRONTEND_IMAGE}\` |"
+            echo "| Region | ${{ secrets.AWS_REGION }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Read infrastructure outputs
+        id: infra
+        working-directory: infra
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=udumulas-lms-tfstate-${{ steps.acct.outputs.account_id }}" \
+            -backend-config="key=udumulas-lms/${{ github.event.inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=${{ secrets.AWS_REGION }}" \
+            -backend-config="dynamodb_table=udumulas-lms-tflock" \
+            -backend-config="encrypt=true" >/dev/null 2>&1 \
+            || { echo "have_infra=false" >> "$GITHUB_OUTPUT"; echo "note: init failed; using EC2_HOST fallback"; exit 0; }
+          echo "have_infra=true" >> "$GITHUB_OUTPUT"
+          echo "app_ip=$(terraform output -raw app_public_ip 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
+          echo "bucket=$(terraform output -raw uploads_bucket 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
+          echo "ssm_prefix=$(terraform output -raw ssm_prefix 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
+          echo "cors=$(terraform output -raw cors_origins 2>/dev/null || echo '*')" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve target host
+        run: |
+          if [ "${{ steps.infra.outputs.have_infra }}" = "true" ] && [ -n "${{ steps.infra.outputs.app_ip }}" ]; then
+            echo "EC2_HOST=${{ steps.infra.outputs.app_ip }}" >> "$GITHUB_ENV"
+          else
+            echo "EC2_HOST=${{ secrets.EC2_HOST }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up SSH
+        run: |
+          set -e
+          [ -n "${EC2_HOST}" ] || { echo "✗ No target host."; exit 1; }
+          [ -n "${{ secrets.EC2_SSH_KEY }}" ] || { echo "✗ EC2_SSH_KEY secret missing."; exit 1; }
+          [ -n "${EC2_USER}" ] || { echo "✗ EC2_USER secret missing."; exit 1; }
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null 2>&1 || { echo "✗ EC2_SSH_KEY is not a valid private key."; exit 1; }
+          ssh-keyscan -H "${EC2_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -o ConnectTimeout=15 -o BatchMode=yes \
+              "${EC2_USER}@${EC2_HOST}" 'echo SSH_OK' \
+            || { echo "✗ Cannot SSH to ${EC2_USER}@${EC2_HOST}."; exit 1; }
+
+      - name: Sync deploy config to EC2 (no source, no secrets)
+        run: |
+          rsync -avz --delete \
+            --include='docker-compose.deploy.yml' \
+            --include='migrate.sql' \
+            --include='pre-deploy-cleanup.sh' \
+            --include='nginx/' --include='nginx/***' \
+            --exclude='*' \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no" \
+            ./ "${EC2_USER}@${EC2_HOST}:${APP_DIR}/"
+
+      - name: Free disk and memory on EC2 (pre-deploy cleanup)
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "
+            cd ${APP_DIR} 2>/dev/null || true
+            export APP_DIR='${APP_DIR}'
+            if [ -f ${APP_DIR}/pre-deploy-cleanup.sh ]; then
+              bash ${APP_DIR}/pre-deploy-cleanup.sh
+            else
+              docker system prune -af || true
+              sudo journalctl --vacuum-time=7d || true
+              sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null || true
+            fi
+          "
+
+      - name: Generate .env on the box from infra outputs
+        if: steps.infra.outputs.have_infra == 'true'
+        run: |
+          BUCKET='${{ steps.infra.outputs.bucket }}'
+          SSM_PREFIX='${{ steps.infra.outputs.ssm_prefix }}'
+          REGION='${{ secrets.AWS_REGION }}'
+          ENVNAME='${{ github.event.inputs.environment }}'
+          CORS='${{ steps.infra.outputs.cors }}'
+          ENV_CONTENT="APP_ENV=${ENVNAME}
+          CONFIG_SOURCE=ssm
+          DB_AUTO_MIGRATE=false
+          SSM_PREFIX=${SSM_PREFIX}
+          AWS_REGION=${REGION}
+          STORAGE_BACKEND=s3
+          S3_BUCKET=${BUCKET}
+          S3_PREFIX=${ENVNAME}/
+          CORS_ORIGINS=${CORS}
+          UVICORN_WORKERS=2
+          TZ=Asia/Kolkata
+          BACKEND_IMAGE=${BACKEND_IMAGE}
+          FRONTEND_IMAGE=${FRONTEND_IMAGE}"
+          ENV_CONTENT=$(echo "$ENV_CONTENT" | sed 's/^          //')
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "mkdir -p ${APP_DIR} && cat > ${APP_DIR}/.env" <<< "$ENV_CONTENT"
+          echo "Generated .env on the box from infra outputs (secrets stay in SSM)."
+
+      - name: Pull images, migrate, and roll the stack
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "
+            set -e
+            cd ${APP_DIR}
+
+            [ -f .env ] || { echo '✗ FATAL: .env missing. Run the pipeline with source=infra first.'; exit 1; }
+
+            if [ -x /usr/local/bin/ecr-login.sh ]; then
+              sudo /usr/local/bin/ecr-login.sh || echo 'note: ecr-login refresh failed; relying on existing token'
+            fi
+
+            if grep -q '^BACKEND_IMAGE=' .env 2>/dev/null; then
+              { grep '^BACKEND_IMAGE='  .env; grep '^FRONTEND_IMAGE=' .env; } > .env.prev 2>/dev/null || true
+            fi
+
+            set_env_var() {
+              key=\"\$1\"; val=\"\$2\"
+              if grep -q \"^\${key}=\" .env; then
+                sed -i \"s|^\${key}=.*|\${key}=\${val}|\" .env
+              else
+                printf '%s=%s\n' \"\${key}\" \"\${val}\" >> .env
+              fi
+            }
+            set_env_var BACKEND_IMAGE  '${BACKEND_IMAGE}'
+            set_env_var FRONTEND_IMAGE '${FRONTEND_IMAGE}'
+
+            docker compose -f docker-compose.deploy.yml --env-file .env pull
+
+            set -a; . ./.env; set +a
+            DB_URL=\"\${DATABASE_URL:-}\"
+            if [ -z \"\$DB_URL\" ] && [ \"\${CONFIG_SOURCE:-}\" = 'ssm' ] && [ -n \"\${SSM_PREFIX:-}\" ]; then
+              DB_URL=\$(aws ssm get-parameter --name \"\${SSM_PREFIX}/DATABASE_URL\" --with-decryption --query Parameter.Value --output text --region \"\${AWS_REGION}\" 2>/dev/null || echo '')
+            fi
+            if [ -n \"\$DB_URL\" ] && [ -f migrate.sql ]; then
+              echo '--- Running migrations against RDS ---'
+              docker run --rm -v \"\${PWD}/migrate.sql:/migrate.sql:ro\" postgres:16-alpine \
+                psql \"\$DB_URL\" -v ON_ERROR_STOP=0 -f /migrate.sql \
+                || echo 'Migration note: non-fatal (idempotent).'
+            else
+              echo 'note: no DATABASE_URL for migration; app reads it from SSM at runtime.'
+            fi
+
+            docker compose -f docker-compose.deploy.yml --env-file .env up -d --no-build --remove-orphans
+            docker image prune -f || true
+            docker compose -f docker-compose.deploy.yml --env-file .env ps
+          "
+
+      - name: Wait for backend healthy
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "
+            for i in \$(seq 1 24); do
+              s=\$(docker inspect --format='{{.State.Health.Status}}' udumulas_lms_backend 2>/dev/null || echo unknown)
+              [ \"\$s\" = healthy ] && { echo \"✓ backend healthy after \$((i*5))s\"; exit 0; }
+              echo \"attempt \$i/24: backend=\$s\"; sleep 5
+            done
+            echo '✗ backend never healthy'; cd ${APP_DIR}
+            docker compose -f docker-compose.deploy.yml --env-file .env logs --tail=200 backend || true
+            exit 1
+          "
+
+      - name: External health check
+        run: |
+          for i in $(seq 1 15); do
+            if curl -fsS --max-time 5 "http://${EC2_HOST}/api/health" >/tmp/h.json; then
+              echo "--- /api/health ---"; cat /tmp/h.json; echo
+              echo "✓ Deployed to ${{ github.event.inputs.environment }}" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "attempt $i/15: not ready"; sleep 6
+          done
+          echo "✗ external health check failed"; exit 1
+
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          echo "A deploy step failed — attempting automatic rollback to the previous image."
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "
+            set -e
+            cd ${APP_DIR}
+            if [ -f .env.prev ]; then
+              PREV_B=\$(grep '^BACKEND_IMAGE='  .env.prev | head -1 | cut -d= -f2-)
+              PREV_F=\$(grep '^FRONTEND_IMAGE=' .env.prev | head -1 | cut -d= -f2-)
+              if [ -n \"\$PREV_B\" ]; then sed -i \"s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=\$PREV_B|\"  .env; fi
+              if [ -n \"\$PREV_F\" ]; then sed -i \"s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=\$PREV_F|\" .env; fi
+              docker compose -f docker-compose.deploy.yml --env-file .env pull || true
+              docker compose -f docker-compose.deploy.yml --env-file .env up -d --no-build --remove-orphans || true
+            else
+              echo 'No .env.prev found — cannot auto-rollback.'
+            fi
+          "
+          echo "::error::Deploy to ${{ github.event.inputs.environment }} failed; rolled back."
+          exit 1
