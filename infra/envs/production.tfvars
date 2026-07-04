@@ -16,5 +16,5 @@ db_backup_retention_days = 14
 
 admin_ingress_cidr = "0.0.0.0/0"
 
-cors_origins = "https://your-domain.example.com"
-production_grade    = true
+cors_origins     = "https://your-domain.example.com"
+production_grade = true

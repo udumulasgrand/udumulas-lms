@@ -18,5 +18,5 @@ db_backup_retention_days = 7
 # Lock this down to your office/home IP for real use, e.g. "203.0.113.4/32".
 admin_ingress_cidr = "0.0.0.0/0"
 
-cors_origins = "https://staging.your-domain.example.com"
-production_grade    = false
+cors_origins     = "https://staging.your-domain.example.com"
+production_grade = false

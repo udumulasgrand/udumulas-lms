@@ -35,7 +35,7 @@ variable "instance_type" {
   description = "EC2 instance type for the app server"
   type        = string
   # staging overrides to t3.small; production to t3.medium via tfvars
-  default     = "t3.small"
+  default = "t3.small"
 }
 
 variable "ssh_public_key" {

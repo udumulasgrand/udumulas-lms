@@ -14,9 +14,9 @@ data "aws_caller_identity" "current" {}
 
 # The GitHub OIDC identity provider (one per account).
 resource "aws_iam_openid_connect_provider" "github" {
-  count           = var.create_oidc_provider ? 1 : 0
-  url             = "https://token.actions.githubusercontent.com"
-  client_id_list  = ["sts.amazonaws.com"]
+  count          = var.create_oidc_provider ? 1 : 0
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
   # GitHub's OIDC thumbprint (AWS now validates via its trust store, but
   # the field is still required).
   thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
@@ -45,7 +45,7 @@ data "aws_iam_policy_document" "assume" {
       variable = "token.actions.githubusercontent.com:sub"
       # e.g. repo:my-org/udumulas-lms:*  (all branches) — tighten to
       # repo:my-org/udumulas-lms:ref:refs/heads/main if desired.
-      values   = ["repo:${var.github_repo}:*"]
+      values = ["repo:${var.github_repo}:*"]
     }
   }
 }
