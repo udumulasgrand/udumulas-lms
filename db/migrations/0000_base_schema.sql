@@ -1,9 +1,84 @@
 -- ════════════════════════════════════════════════════════════════
--- Migration 0000: base schema.
--- Auto-generated from the SQLAlchemy models (app/models.py).
--- Creates all base tables so later migrations (0001+) can ALTER them.
--- Idempotent: CREATE TABLE IF NOT EXISTS.
+-- Migration 0000: base schema (tables + enum types).
+-- Auto-generated from SQLAlchemy models. Creates enum TYPES first,
+-- then all base tables, so later migrations can ALTER them.
 -- ════════════════════════════════════════════════════════════════
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'userrole') THEN
+    CREATE TYPE userrole AS ENUM ('admin', 'staff');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'alerttype') THEN
+    CREATE TYPE alerttype AS ENUM ('sms', 'email');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'alertevent') THEN
+    CREATE TYPE alertevent AS ENUM ('checkin', 'checkout', 'reminder', 'overdue', 'custom', 'daily_summary', 'booking', 'booking_cancelled');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'alertstatus') THEN
+    CREATE TYPE alertstatus AS ENUM ('pending', 'sent', 'failed', 'skipped');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'agencystatus') THEN
+    CREATE TYPE agencystatus AS ENUM ('active', 'suspended', 'revoked');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'bookingsource') THEN
+    CREATE TYPE bookingsource AS ENUM ('walk_in', 'direct', 'agency', 'corporate');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'roomtype') THEN
+    CREATE TYPE roomtype AS ENUM ('deluxe_ac', 'ac', 'non_ac', 'house');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'bookingstatus') THEN
+    CREATE TYPE bookingstatus AS ENUM ('pending', 'confirmed', 'checked_in', 'completed', 'cancelled', 'no_show');
+  END IF;
+END $$;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'webhookstatus') THEN
+    CREATE TYPE webhookstatus AS ENUM ('pending', 'delivered', 'failed');
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS users (
+	user_id SERIAL NOT NULL, 
+	username VARCHAR(50) NOT NULL, 
+	password_hash VARCHAR(255) NOT NULL, 
+	full_name VARCHAR(100) NOT NULL, 
+	role userrole, 
+	email VARCHAR(100), 
+	phone VARCHAR(15), 
+	is_active BOOLEAN, 
+	last_login TIMESTAMP WITHOUT TIME ZONE, 
+	failed_attempts INTEGER, 
+	locked_until TIMESTAMP WITHOUT TIME ZONE, 
+	created_at TIMESTAMP WITHOUT TIME ZONE, 
+	permissions TEXT, 
+	otp_mode VARCHAR(10), 
+	static_pin_hash VARCHAR(255), 
+	otp_code VARCHAR(10), 
+	otp_expires_at TIMESTAMP WITHOUT TIME ZONE, 
+	PRIMARY KEY (user_id), 
+	UNIQUE (username)
+);
 
 CREATE TABLE IF NOT EXISTS customers (
 	customer_id SERIAL NOT NULL, 
@@ -33,14 +108,11 @@ CREATE TABLE IF NOT EXISTS customers (
 	UNIQUE (phone)
 );
 
-CREATE TABLE IF NOT EXISTS login_attempts (
-	id SERIAL NOT NULL, 
-	username VARCHAR(50), 
-	ip_address VARCHAR(45), 
-	success BOOLEAN, 
-	attempted_at TIMESTAMP WITHOUT TIME ZONE, 
-	PRIMARY KEY (id)
-);
+CREATE INDEX IF NOT EXISTS ix_customers_id_number ON customers (id_number);
+
+CREATE INDEX IF NOT EXISTS ix_customers_phone ON customers (phone);
+
+CREATE INDEX IF NOT EXISTS ix_customers_name ON customers (first_name, last_name);
 
 CREATE TABLE IF NOT EXISTS rooms (
 	room_id SERIAL NOT NULL, 
@@ -59,26 +131,29 @@ CREATE TABLE IF NOT EXISTS rooms (
 	UNIQUE (room_number)
 );
 
-CREATE TABLE IF NOT EXISTS users (
-	user_id SERIAL NOT NULL, 
-	username VARCHAR(50) NOT NULL, 
-	password_hash VARCHAR(255) NOT NULL, 
-	full_name VARCHAR(100) NOT NULL, 
-	role userrole, 
-	email VARCHAR(100), 
-	phone VARCHAR(15), 
-	is_active BOOLEAN, 
-	last_login TIMESTAMP WITHOUT TIME ZONE, 
-	failed_attempts INTEGER, 
-	locked_until TIMESTAMP WITHOUT TIME ZONE, 
-	created_at TIMESTAMP WITHOUT TIME ZONE, 
-	permissions TEXT, 
-	otp_mode VARCHAR(10), 
-	static_pin_hash VARCHAR(255), 
-	otp_code VARCHAR(10), 
-	otp_expires_at TIMESTAMP WITHOUT TIME ZONE, 
-	PRIMARY KEY (user_id), 
-	UNIQUE (username)
+CREATE INDEX IF NOT EXISTS ix_rooms_status ON rooms (status);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+	id SERIAL NOT NULL, 
+	username VARCHAR(50), 
+	ip_address VARCHAR(45), 
+	success BOOLEAN, 
+	attempted_at TIMESTAMP WITHOUT TIME ZONE, 
+	PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+	setting_id SERIAL NOT NULL, 
+	setting_key VARCHAR(100) NOT NULL, 
+	setting_value TEXT NOT NULL, 
+	setting_group VARCHAR(50), 
+	description VARCHAR(255), 
+	is_sensitive BOOLEAN, 
+	updated_at TIMESTAMP WITHOUT TIME ZONE, 
+	updated_by INTEGER, 
+	PRIMARY KEY (setting_id), 
+	UNIQUE (setting_key), 
+	FOREIGN KEY(updated_by) REFERENCES users (user_id)
 );
 
 CREATE TABLE IF NOT EXISTS agencies (
@@ -111,19 +186,9 @@ CREATE TABLE IF NOT EXISTS agencies (
 	FOREIGN KEY(created_by) REFERENCES users (user_id)
 );
 
-CREATE TABLE IF NOT EXISTS agent_conversations (
-	conversation_id SERIAL NOT NULL, 
-	user_id INTEGER NOT NULL, 
-	title VARCHAR(200), 
-	provider VARCHAR(20), 
-	model VARCHAR(80), 
-	total_tool_calls INTEGER, 
-	total_messages INTEGER, 
-	created_at TIMESTAMP WITHOUT TIME ZONE, 
-	updated_at TIMESTAMP WITHOUT TIME ZONE, 
-	PRIMARY KEY (conversation_id), 
-	FOREIGN KEY(user_id) REFERENCES users (user_id)
-);
+CREATE INDEX IF NOT EXISTS ix_agency_status ON agencies (status);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ix_agencies_api_key ON agencies (api_key);
 
 CREATE TABLE IF NOT EXISTS audit_logs (
 	id SERIAL NOT NULL, 
@@ -140,19 +205,27 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 	FOREIGN KEY(actor_user_id) REFERENCES users (user_id)
 );
 
-CREATE TABLE IF NOT EXISTS settings (
-	setting_id SERIAL NOT NULL, 
-	setting_key VARCHAR(100) NOT NULL, 
-	setting_value TEXT NOT NULL, 
-	setting_group VARCHAR(50), 
-	description VARCHAR(255), 
-	is_sensitive BOOLEAN, 
+CREATE INDEX IF NOT EXISTS ix_audit_action_time ON audit_logs (action, created_at);
+
+CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs (created_at);
+
+CREATE TABLE IF NOT EXISTS agent_conversations (
+	conversation_id SERIAL NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	title VARCHAR(200), 
+	provider VARCHAR(20), 
+	model VARCHAR(80), 
+	total_tool_calls INTEGER, 
+	total_messages INTEGER, 
+	created_at TIMESTAMP WITHOUT TIME ZONE, 
 	updated_at TIMESTAMP WITHOUT TIME ZONE, 
-	updated_by INTEGER, 
-	PRIMARY KEY (setting_id), 
-	UNIQUE (setting_key), 
-	FOREIGN KEY(updated_by) REFERENCES users (user_id)
+	PRIMARY KEY (conversation_id), 
+	FOREIGN KEY(user_id) REFERENCES users (user_id)
 );
+
+CREATE INDEX IF NOT EXISTS ix_agent_conversations_created_at ON agent_conversations (created_at);
+
+CREATE INDEX IF NOT EXISTS ix_agent_conversations_user_id ON agent_conversations (user_id);
 
 CREATE TABLE IF NOT EXISTS agency_api_calls (
 	id SERIAL NOT NULL, 
@@ -169,17 +242,7 @@ CREATE TABLE IF NOT EXISTS agency_api_calls (
 	FOREIGN KEY(agency_id) REFERENCES agencies (agency_id)
 );
 
-CREATE TABLE IF NOT EXISTS agent_messages (
-	message_id SERIAL NOT NULL, 
-	conversation_id INTEGER NOT NULL, 
-	role VARCHAR(20) NOT NULL, 
-	content TEXT NOT NULL, 
-	tool_calls_count INTEGER, 
-	latency_ms INTEGER, 
-	created_at TIMESTAMP WITHOUT TIME ZONE, 
-	PRIMARY KEY (message_id), 
-	FOREIGN KEY(conversation_id) REFERENCES agent_conversations (conversation_id)
-);
+CREATE INDEX IF NOT EXISTS ix_agency_api_calls_called_at ON agency_api_calls (called_at);
 
 CREATE TABLE IF NOT EXISTS bookings (
 	booking_id SERIAL NOT NULL, 
@@ -218,6 +281,28 @@ CREATE TABLE IF NOT EXISTS bookings (
 	FOREIGN KEY(room_id) REFERENCES rooms (room_id), 
 	FOREIGN KEY(created_by_user_id) REFERENCES users (user_id)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS ix_bookings_booking_ref ON bookings (booking_ref);
+
+CREATE INDEX IF NOT EXISTS ix_bookings_status ON bookings (status);
+
+CREATE INDEX IF NOT EXISTS ix_bookings_agency ON bookings (agency_id, status);
+
+CREATE INDEX IF NOT EXISTS ix_bookings_dates ON bookings (checkin_date, checkout_date);
+
+CREATE TABLE IF NOT EXISTS agent_messages (
+	message_id SERIAL NOT NULL, 
+	conversation_id INTEGER NOT NULL, 
+	role VARCHAR(20) NOT NULL, 
+	content TEXT NOT NULL, 
+	tool_calls_count INTEGER, 
+	latency_ms INTEGER, 
+	created_at TIMESTAMP WITHOUT TIME ZONE, 
+	PRIMARY KEY (message_id), 
+	FOREIGN KEY(conversation_id) REFERENCES agent_conversations (conversation_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_agent_messages_conversation_id ON agent_messages (conversation_id);
 
 CREATE TABLE IF NOT EXISTS checkins (
 	checkin_id SERIAL NOT NULL, 
@@ -264,6 +349,12 @@ CREATE TABLE IF NOT EXISTS checkins (
 	FOREIGN KEY(checked_out_by) REFERENCES users (user_id)
 );
 
+CREATE INDEX IF NOT EXISTS ix_checkins_room_status ON checkins (room_id, status);
+
+CREATE INDEX IF NOT EXISTS ix_checkins_customer ON checkins (customer_id);
+
+CREATE INDEX IF NOT EXISTS ix_checkins_expected_checkout ON checkins (status, expected_checkout);
+
 CREATE TABLE IF NOT EXISTS webhook_deliveries (
 	id SERIAL NOT NULL, 
 	agency_id INTEGER NOT NULL, 
@@ -278,26 +369,6 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
 	created_at TIMESTAMP WITHOUT TIME ZONE, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(agency_id) REFERENCES agencies (agency_id), 
-	FOREIGN KEY(booking_id) REFERENCES bookings (booking_id)
-);
-
-CREATE TABLE IF NOT EXISTS alerts (
-	alert_id SERIAL NOT NULL, 
-	checkin_id INTEGER, 
-	customer_id INTEGER, 
-	booking_id INTEGER, 
-	alert_type alerttype NOT NULL, 
-	event_type alertevent NOT NULL, 
-	recipient VARCHAR(100) NOT NULL, 
-	message_content TEXT NOT NULL, 
-	status alertstatus, 
-	sent_at TIMESTAMP WITHOUT TIME ZONE, 
-	error_message TEXT, 
-	retry_count INTEGER, 
-	created_at TIMESTAMP WITHOUT TIME ZONE, 
-	PRIMARY KEY (alert_id), 
-	FOREIGN KEY(checkin_id) REFERENCES checkins (checkin_id), 
-	FOREIGN KEY(customer_id) REFERENCES customers (customer_id), 
 	FOREIGN KEY(booking_id) REFERENCES bookings (booking_id)
 );
 
@@ -330,3 +401,27 @@ CREATE TABLE IF NOT EXISTS invoices (
 	FOREIGN KEY(customer_id) REFERENCES customers (customer_id), 
 	FOREIGN KEY(room_id) REFERENCES rooms (room_id)
 );
+
+CREATE TABLE IF NOT EXISTS alerts (
+	alert_id SERIAL NOT NULL, 
+	checkin_id INTEGER, 
+	customer_id INTEGER, 
+	booking_id INTEGER, 
+	alert_type alerttype NOT NULL, 
+	event_type alertevent NOT NULL, 
+	recipient VARCHAR(100) NOT NULL, 
+	message_content TEXT NOT NULL, 
+	status alertstatus, 
+	sent_at TIMESTAMP WITHOUT TIME ZONE, 
+	error_message TEXT, 
+	retry_count INTEGER, 
+	created_at TIMESTAMP WITHOUT TIME ZONE, 
+	PRIMARY KEY (alert_id), 
+	FOREIGN KEY(checkin_id) REFERENCES checkins (checkin_id), 
+	FOREIGN KEY(customer_id) REFERENCES customers (customer_id), 
+	FOREIGN KEY(booking_id) REFERENCES bookings (booking_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_alerts_status_retry ON alerts (status, retry_count);
+
+CREATE INDEX IF NOT EXISTS ix_alerts_checkin_type ON alerts (checkin_id, alert_type);
