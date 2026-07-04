@@ -18,6 +18,16 @@ name: Pipeline
 # ════════════════════════════════════════════════════════════════════
 
 on:
+  # PUSH runs TESTS only (fast feedback; no AWS account needed).
+  # Deploys to AWS stay MANUAL, because a push can't ask you for the
+  # target account — and you want to choose the account at deploy time.
+  push:
+    branches:
+      - master
+      - main
+      - develop
+      - "release/**"
+      - "feature/**"
   workflow_dispatch:
     inputs:
       source:
@@ -43,7 +53,7 @@ on:
         options: [plan, apply]
 
 concurrency:
-  group: pipeline-${{ github.event.inputs.environment }}
+  group: pipeline-${{ github.event.inputs.environment || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -58,6 +68,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Context
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "::notice::Push to '${{ github.ref_name }}' — running TESTS only. To deploy, run this workflow manually (Actions → Pipeline → Run) and provide the target account."
+          else
+            echo "Manual run: source=${{ github.event.inputs.source }} env=${{ github.event.inputs.environment }} account=${{ github.event.inputs.aws_account_id }}"
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -98,7 +116,7 @@ jobs:
   # ══════════════════════════════════════════════════════════════════
   infra:
     needs: tests
-    if: github.event.inputs.source == 'infra' || github.event.inputs.source == 'all'
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.source == 'infra' || github.event.inputs.source == 'all')
     runs-on: ubuntu-latest
     environment: ${{ github.event.inputs.environment }}
     defaults:
@@ -189,6 +207,7 @@ jobs:
     needs: [tests, infra]
     if: |
       always() &&
+      github.event_name == 'workflow_dispatch' &&
       needs.tests.result == 'success' &&
       (github.event.inputs.source == 'database' || github.event.inputs.source == 'all') &&
       (needs.infra.result == 'success' || needs.infra.result == 'skipped')
@@ -301,7 +320,7 @@ jobs:
   # ══════════════════════════════════════════════════════════════════
   build:
     needs: tests
-    if: github.event.inputs.source == 'code' || github.event.inputs.source == 'all'
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.source == 'code' || github.event.inputs.source == 'all')
     runs-on: ubuntu-latest
     outputs:
       backend_image: ${{ steps.refs.outputs.backend_image }}
@@ -364,6 +383,7 @@ jobs:
     needs: [build, infra, database]
     if: |
       always() &&
+      github.event_name == 'workflow_dispatch' &&
       needs.build.result == 'success' &&
       (needs.infra.result == 'success' || needs.infra.result == 'skipped') &&
       (needs.database.result == 'success' || needs.database.result == 'skipped')
@@ -377,6 +397,21 @@ jobs:
       FRONTEND_IMAGE: ${{ needs.build.outputs.frontend_image }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Branch policy guard (feature branches are non-prod only)
+        run: |
+          ENV="${{ github.event.inputs.environment }}"
+          BRANCH="${{ github.ref_name }}"
+          # Production may only be deployed from master/main or release/*.
+          case "$ENV" in
+            production|prod)
+              case "$BRANCH" in
+                master|main|release/*) echo "✓ '$BRANCH' may deploy to production." ;;
+                *) echo "✗ Refusing: production can only be deployed from master/main or release/* (you are on '$BRANCH')."; exit 1 ;;
+              esac
+              ;;
+            *) echo "✓ Non-prod target '$ENV' — any branch may deploy." ;;
+          esac
 
       - name: Resolve target account and role
         id: acct
