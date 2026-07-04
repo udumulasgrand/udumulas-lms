@@ -55,4 +55,11 @@ resource "aws_db_instance" "this" {
 
   apply_immediately = true
   tags              = { Name = "${local.name}-db" }
+
+  lifecycle {
+    # engine_version is set to a major version (e.g. "16"); RDS resolves it
+    # to the latest available minor (e.g. 16.9). Ignore that so later plans
+    # don't try to revert it.
+    ignore_changes = [engine_version]
+  }
 }

@@ -10,7 +10,7 @@ instance_type = "t3.small"
 
 db_instance_class        = "db.t4g.micro"
 db_allocated_storage     = 20
-db_engine_version        = "16.4"
+db_engine_version        = "16"
 db_name                  = "udumulas_lms_staging"
 db_username              = "lms_admin"
 db_backup_retention_days = 7
