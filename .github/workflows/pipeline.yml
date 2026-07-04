@@ -71,6 +71,7 @@ jobs:
       environment: ${{ steps.r.outputs.environment }}
       role_arn: ${{ steps.r.outputs.role_arn }}
       infra_action: ${{ steps.r.outputs.infra_action }}
+      region: ${{ steps.r.outputs.region }}
     steps:
       - id: r
         run: |
@@ -98,10 +99,17 @@ jobs:
           INFRA_ACTION="${{ github.event.inputs.infra_action }}"
           [ -n "$INFRA_ACTION" ] || INFRA_ACTION="apply"
 
+          # Region: secret → variable → default. Region isn't sensitive, so a
+          # missing secret should NOT block the pipeline — default to us-east-1.
+          REGION="${{ secrets.AWS_REGION }}"
+          [ -n "$REGION" ] || REGION="${{ vars.AWS_REGION }}"
+          [ -n "$REGION" ] || REGION="us-east-1"
+
           echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
           echo "environment=$ENV" >> "$GITHUB_OUTPUT"
           echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
           echo "infra_action=$INFRA_ACTION" >> "$GITHUB_OUTPUT"
+          echo "region=$REGION" >> "$GITHUB_OUTPUT"
           {
             echo "## Pipeline target"
             echo "| Field | Value |"
@@ -109,6 +117,7 @@ jobs:
             echo "| Branch | ${{ github.ref_name }} |"
             echo "| Environment | $ENV |"
             echo "| Account | $ACCT |"
+            echo "| Region | $REGION |"
             echo "| Infra action | $INFRA_ACTION |"
             echo ""
             echo "Every stage below waits for your approval. Reject any stage to stop."
@@ -179,7 +188,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ needs.resolve.outputs.role_arn }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ needs.resolve.outputs.region }}
       - name: Log in to Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
       - name: Ensure ECR repositories exist
@@ -192,7 +201,7 @@ jobs:
       - name: Compute image references
         id: refs
         run: |
-          REG="${{ needs.resolve.outputs.account_id }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com"
+          REG="${{ needs.resolve.outputs.account_id }}.dkr.ecr.${{ needs.resolve.outputs.region }}.amazonaws.com"
           SHA="${GITHUB_SHA::7}"
           echo "backend_image=$REG/udumulas-lms-backend:$SHA"   >> "$GITHUB_OUTPUT"
           echo "frontend_image=$REG/udumulas-lms-frontend:$SHA" >> "$GITHUB_OUTPUT"
@@ -220,7 +229,7 @@ jobs:
       run:
         working-directory: infra
     env:
-      AWS_REGION: ${{ secrets.AWS_REGION }}
+      AWS_REGION: ${{ needs.resolve.outputs.region }}
       TF_VAR_jwt_secret_key: ${{ secrets.TF_VAR_JWT_SECRET_KEY }}
       TF_VAR_default_admin_password: ${{ secrets.TF_VAR_DEFAULT_ADMIN_PASSWORD }}
       TF_VAR_anthropic_api_key: ${{ secrets.TF_VAR_ANTHROPIC_API_KEY }}
@@ -235,13 +244,13 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ needs.resolve.outputs.role_arn }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ needs.resolve.outputs.region }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
       - name: Pre-flight readiness check
         env:
-          AWS_REGION: ${{ secrets.AWS_REGION }}
+          AWS_REGION: ${{ needs.resolve.outputs.region }}
           AWS_ACCOUNT_ID: ${{ needs.resolve.outputs.account_id }}
           TF_STATE_BUCKET: udumulas-lms-tfstate-${{ needs.resolve.outputs.account_id }}
           TF_LOCK_TABLE: udumulas-lms-tflock
@@ -251,7 +260,7 @@ jobs:
           terraform init \
             -backend-config="bucket=udumulas-lms-tfstate-${{ needs.resolve.outputs.account_id }}" \
             -backend-config="key=udumulas-lms/${{ needs.resolve.outputs.environment }}/terraform.tfstate" \
-            -backend-config="region=${{ secrets.AWS_REGION }}" \
+            -backend-config="region=${{ needs.resolve.outputs.region }}" \
             -backend-config="dynamodb_table=udumulas-lms-tflock" \
             -backend-config="encrypt=true"
       - name: Terraform plan
@@ -283,7 +292,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ needs.resolve.outputs.role_arn }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ needs.resolve.outputs.region }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
@@ -294,7 +303,7 @@ jobs:
           terraform init -input=false \
             -backend-config="bucket=udumulas-lms-tfstate-${{ needs.resolve.outputs.account_id }}" \
             -backend-config="key=udumulas-lms/${{ needs.resolve.outputs.environment }}/terraform.tfstate" \
-            -backend-config="region=${{ secrets.AWS_REGION }}" \
+            -backend-config="region=${{ needs.resolve.outputs.region }}" \
             -backend-config="dynamodb_table=udumulas-lms-tflock" \
             -backend-config="encrypt=true" >/dev/null 2>&1 || true
           echo "app_ip=$(terraform output -raw app_public_ip 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
@@ -321,7 +330,7 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${USER}@${APP_HOST}" "
             cd /opt/udumulas-lms
             SSM_PREFIX='${{ steps.infra.outputs.ssm_prefix }}' \
-            AWS_REGION='${{ secrets.AWS_REGION }}' \
+            AWS_REGION='${{ needs.resolve.outputs.region }}' \
             bash db/run-migrations.sh
           "
       - name: Publish database connection info
@@ -339,7 +348,7 @@ jobs:
             echo "RDS is private. Tunnel through the app box (values from Terraform):"
             echo '```bash'
             echo "ssh -i <your-key.pem> -L ${LOCALPORT}:${RDS:-<rds-endpoint>}:${DBPORT} ${USER}@${HOST:-<app-ip>} -N"
-            echo "aws ssm get-parameter --name ${{ steps.infra.outputs.ssm_prefix }}/DATABASE_URL --with-decryption --query Parameter.Value --output text --region ${{ secrets.AWS_REGION }}"
+            echo "aws ssm get-parameter --name ${{ steps.infra.outputs.ssm_prefix }}/DATABASE_URL --with-decryption --query Parameter.Value --output text --region ${{ needs.resolve.outputs.region }}"
             echo "psql 'postgresql://${DBUSER}:<password>@localhost:${LOCALPORT}/${DBNAME}'"
             echo '```'
             echo ""
@@ -363,7 +372,7 @@ jobs:
     env:
       EC2_USER: ${{ secrets.EC2_USER }}
       APP_DIR: /opt/udumulas-lms
-      AWS_REGION: ${{ secrets.AWS_REGION }}
+      AWS_REGION: ${{ needs.resolve.outputs.region }}
       BACKEND_IMAGE: ${{ needs.build.outputs.backend_image }}
       FRONTEND_IMAGE: ${{ needs.build.outputs.frontend_image }}
     steps:
@@ -372,7 +381,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ needs.resolve.outputs.role_arn }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ needs.resolve.outputs.region }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
@@ -383,7 +392,7 @@ jobs:
           terraform init -input=false \
             -backend-config="bucket=udumulas-lms-tfstate-${{ needs.resolve.outputs.account_id }}" \
             -backend-config="key=udumulas-lms/${{ needs.resolve.outputs.environment }}/terraform.tfstate" \
-            -backend-config="region=${{ secrets.AWS_REGION }}" \
+            -backend-config="region=${{ needs.resolve.outputs.region }}" \
             -backend-config="dynamodb_table=udumulas-lms-tflock" \
             -backend-config="encrypt=true" >/dev/null 2>&1 \
             || { echo "have_infra=false" >> "$GITHUB_OUTPUT"; exit 0; }
@@ -436,7 +445,7 @@ jobs:
         run: |
           BUCKET='${{ steps.infra.outputs.bucket }}'
           SSM_PREFIX='${{ steps.infra.outputs.ssm_prefix }}'
-          REGION='${{ secrets.AWS_REGION }}'
+          REGION='${{ needs.resolve.outputs.region }}'
           ENVNAME='${{ needs.resolve.outputs.environment }}'
           CORS='${{ steps.infra.outputs.cors }}'
           ENV_CONTENT="APP_ENV=${ENVNAME}
