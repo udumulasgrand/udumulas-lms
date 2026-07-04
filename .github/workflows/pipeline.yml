@@ -520,13 +520,32 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
               "${EC2_USER}@${EC2_HOST}" "mkdir -p ${APP_DIR} && cat > ${APP_DIR}/.env && chmod 600 ${APP_DIR}/.env" <<< "$ENV_CONTENT"
           echo "✓ .env written with DATABASE_URL + JWT_SECRET_KEY from SSM (compose requirements satisfied)."
+
+      - name: Log the EC2 box into ECR
+        run: |
+          # The box pulls private images, so it must authenticate to ECR first.
+          # Use the instance's own IAM role (it has ECR read). Fail loudly if
+          # this doesn't work, rather than silently continuing to a failed pull.
+          REGISTRY="${{ needs.resolve.outputs.account_id }}.dkr.ecr.${{ needs.resolve.outputs.region }}.amazonaws.com"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${EC2_USER}@${EC2_HOST}" "
+            set -e
+            REGION='${{ needs.resolve.outputs.region }}'
+            REGISTRY='$REGISTRY'
+            # Prefer the pre-installed helper; fall back to an inline login.
+            if [ -x /usr/local/bin/ecr-login.sh ]; then
+              sudo AWS_REGION=\$REGION /usr/local/bin/ecr-login.sh
+            else
+              aws ecr get-login-password --region \$REGION | sudo docker login --username AWS --password-stdin \$REGISTRY
+            fi
+            echo '✓ EC2 box authenticated to ECR'
+          "
+
       - name: Pull images and roll the stack
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${EC2_USER}@${EC2_HOST}" "
             set -e
             cd ${APP_DIR}
             [ -f .env ] || { echo '✗ .env missing (run infra stage first).'; exit 1; }
-            if [ -x /usr/local/bin/ecr-login.sh ]; then sudo /usr/local/bin/ecr-login.sh || true; fi
             if grep -q '^BACKEND_IMAGE=' .env 2>/dev/null; then
               { grep '^BACKEND_IMAGE=' .env; grep '^FRONTEND_IMAGE=' .env; } > .env.prev 2>/dev/null || true
             fi
