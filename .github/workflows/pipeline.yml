@@ -73,6 +73,7 @@ jobs:
       infra_action: ${{ steps.r.outputs.infra_action }}
       region: ${{ steps.r.outputs.region }}
     steps:
+      - uses: actions/checkout@v4
       - id: r
         run: |
           # Account: manual input → AWS_ACCOUNT_ID variable → secret.
@@ -99,11 +100,18 @@ jobs:
           INFRA_ACTION="${{ github.event.inputs.infra_action }}"
           [ -n "$INFRA_ACTION" ] || INFRA_ACTION="apply"
 
-          # Region: secret → variable → default. Region isn't sensitive, so a
-          # missing secret should NOT block the pipeline — default to us-east-1.
-          REGION="${{ secrets.AWS_REGION }}"
+          # Region: SINGLE SOURCE OF TRUTH is the target's tfvars file
+          # (aws_region = "..."). This prevents the pipeline and Terraform
+          # from ever disagreeing on region. Falls back to secret/var/default
+          # only if the tfvars doesn't specify one.
+          REGION=""
+          TFVARS="infra/envs/${ENV}.tfvars"
+          if [ -f "$TFVARS" ]; then
+            REGION=$(grep -E '^\s*aws_region\s*=' "$TFVARS" | head -1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
+          fi
+          [ -n "$REGION" ] || REGION="${{ secrets.AWS_REGION }}"
           [ -n "$REGION" ] || REGION="${{ vars.AWS_REGION }}"
-          [ -n "$REGION" ] || REGION="us-east-1"
+          [ -n "$REGION" ] || REGION="ap-south-1"
 
           echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
           echo "environment=$ENV" >> "$GITHUB_OUTPUT"
