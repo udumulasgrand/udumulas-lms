@@ -478,6 +478,27 @@ jobs:
           REGION='${{ needs.resolve.outputs.region }}'
           ENVNAME='${{ needs.resolve.outputs.environment }}'
           CORS='${{ steps.infra.outputs.cors }}'
+
+          # docker-compose.deploy.yml REQUIRES DATABASE_URL and JWT_SECRET_KEY
+          # to be present at container-start time (${VAR:?...}). They live in
+          # SSM, so fetch them here (the runner has AWS creds via OIDC) and
+          # write them into .env. The app still also has CONFIG_SOURCE=ssm as a
+          # belt-and-braces fallback.
+          get_ssm() {
+            aws ssm get-parameter --name "${SSM_PREFIX}/$1" --with-decryption \
+              --query Parameter.Value --output text --region "$REGION" 2>/dev/null || echo ""
+          }
+          DATABASE_URL="$(get_ssm DATABASE_URL)"
+          JWT_SECRET_KEY="$(get_ssm JWT_SECRET_KEY)"
+          DEFAULT_ADMIN_PASSWORD="$(get_ssm DEFAULT_ADMIN_PASSWORD)"
+          ANTHROPIC_API_KEY="$(get_ssm ANTHROPIC_API_KEY)"
+
+          if [ -z "$DATABASE_URL" ] || [ -z "$JWT_SECRET_KEY" ]; then
+            echo "✗ Could not fetch DATABASE_URL or JWT_SECRET_KEY from SSM at ${SSM_PREFIX}."
+            echo "  Make sure the infra stage created these SSM parameters (they're set from your TF_VAR_* secrets)."
+            exit 1
+          fi
+
           ENV_CONTENT="APP_ENV=${ENVNAME}
           CONFIG_SOURCE=ssm
           DB_AUTO_MIGRATE=false
@@ -489,11 +510,16 @@ jobs:
           CORS_ORIGINS=${CORS}
           UVICORN_WORKERS=2
           TZ=Asia/Kolkata
+          DATABASE_URL=${DATABASE_URL}
+          JWT_SECRET_KEY=${JWT_SECRET_KEY}
+          DEFAULT_ADMIN_PASSWORD=${DEFAULT_ADMIN_PASSWORD}
+          ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
           BACKEND_IMAGE=${BACKEND_IMAGE}
           FRONTEND_IMAGE=${FRONTEND_IMAGE}"
           ENV_CONTENT=$(echo "$ENV_CONTENT" | sed 's/^          //')
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
-              "${EC2_USER}@${EC2_HOST}" "mkdir -p ${APP_DIR} && cat > ${APP_DIR}/.env" <<< "$ENV_CONTENT"
+              "${EC2_USER}@${EC2_HOST}" "mkdir -p ${APP_DIR} && cat > ${APP_DIR}/.env && chmod 600 ${APP_DIR}/.env" <<< "$ENV_CONTENT"
+          echo "✓ .env written with DATABASE_URL + JWT_SECRET_KEY from SSM (compose requirements satisfied)."
       - name: Pull images and roll the stack
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${EC2_USER}@${EC2_HOST}" "
