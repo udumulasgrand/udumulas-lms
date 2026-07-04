@@ -240,6 +240,28 @@ jobs:
         run: |
           TFVARS="envs/${{ needs.resolve.outputs.environment }}.tfvars"
           [ -f "$TFVARS" ] || { echo "✗ Missing infra/$TFVARS. Copy infra/envs/TEMPLATE.tfvars.example and commit it."; exit 1; }
+
+      - name: Validate required secrets are set
+        env:
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+          JWT: ${{ secrets.TF_VAR_JWT_SECRET_KEY }}
+          ADMINPW: ${{ secrets.TF_VAR_DEFAULT_ADMIN_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$SSH_PUBLIC_KEY" ] || missing="$missing SSH_PUBLIC_KEY"
+          [ -n "$JWT" ]           || missing="$missing TF_VAR_JWT_SECRET_KEY"
+          [ -n "$ADMINPW" ]       || missing="$missing TF_VAR_DEFAULT_ADMIN_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "✗ These required GitHub secrets are empty or unset:$missing"
+            echo ""
+            echo "Set them in: Settings → Secrets and variables → Actions → Secrets tab → New repository secret"
+            echo "  SSH_PUBLIC_KEY               = the PUBLIC key (ssh-keygen -y -f your-key.pem), e.g. 'ssh-rsa AAAA...'"
+            echo "  TF_VAR_JWT_SECRET_KEY        = any long random string (e.g. openssl rand -hex 32)"
+            echo "  TF_VAR_DEFAULT_ADMIN_PASSWORD= the first-login admin password you want"
+            exit 1
+          fi
+          echo "✓ Required secrets present."
+
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:

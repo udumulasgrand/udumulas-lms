@@ -2,7 +2,7 @@
 # Secrets (jwt_secret_key, default_admin_password, anthropic_api_key) are
 # NOT here — they are passed at apply time via TF_VAR_* in the pipeline.
 
-aws_region  = "us-east-1"
+aws_region  = "ap-south-1"
 environment = "staging"
 
 vpc_cidr      = "10.20.0.0/16"
