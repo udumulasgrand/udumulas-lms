@@ -82,16 +82,14 @@ def save_signature_data_url(data_url: Optional[str], customer_id: int) -> Option
     if len(content) > 1024 * 1024:
         raise HTTPException(status_code=400, detail="Guest signature must be under 1MB")
 
-    save_dir = os.path.join(UPLOAD_DIR, "signatures")
-    os.makedirs(save_dir, exist_ok=True)
     fname = f"checkin_{customer_id}_{uuid.uuid4().hex}.png"
-    save_path = os.path.join(save_dir, fname)
+    key = f"signatures/{fname}"
     try:
-        with open(save_path, "wb") as f:
-            f.write(content)
-    except OSError as e:
+        from ..storage import save_bytes, StorageError
+        save_bytes(key, content)
+    except StorageError as e:
         raise HTTPException(status_code=500, detail=f"Could not save guest signature: {e}")
-    return f"signatures/{fname}"
+    return key
 
 
 def checkin_to_dict(ch: Checkin):
@@ -437,14 +435,12 @@ async def create_checkin(
         # Customer-id prefix keeps related files grouped; uuid hex guarantees
         # uniqueness even if two reception desks save in the same second.
         fname = f"{customer.customer_id}_{uuid.uuid4().hex}{ext}"
-        save_dir = os.path.join(UPLOAD_DIR, "id_proofs")
-        os.makedirs(save_dir, exist_ok=True)
-        save_path = os.path.join(save_dir, fname)
+        key = f"id_proofs/{fname}"
         try:
-            with open(save_path, "wb") as f:
-                f.write(content)
-            customer.id_proof_path = f"id_proofs/{fname}"
-        except OSError as e:
+            from ..storage import save_bytes, StorageError
+            save_bytes(key, content)
+            customer.id_proof_path = key
+        except StorageError as e:
             raise HTTPException(status_code=500, detail=f"Could not save ID image: {e}")
     elif not has_existing_id:
         # No file attached AND no previous file on record — block.

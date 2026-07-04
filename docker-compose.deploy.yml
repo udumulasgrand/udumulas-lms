@@ -1,0 +1,114 @@
+# ════════════════════════════════════════════════════════════════════
+#  docker-compose.deploy.yml  —  used IDENTICALLY by prod and non-prod.
+#
+#  Key idea: this file does NOT build anything. Images are built once in
+#  GitHub Actions and pushed to Amazon ECR. Each EC2 box only PULLS the
+#  finished images and runs them. That removes the on-box Docker build
+#  that was causing the OOM "sudden shutdown".
+#
+#  Everything that differs between environments comes from .env on the
+#  box (image tag, RDS URL, domain, secrets). The file itself is the same
+#  in staging and production, so what you test is what you ship.
+#
+#  Run (done automatically by the workflow):
+#    docker compose -f docker-compose.deploy.yml --env-file .env pull
+#    docker compose -f docker-compose.deploy.yml --env-file .env up -d
+# ════════════════════════════════════════════════════════════════════
+
+services:
+  backend:
+    # Full ECR image ref, e.g.
+    #   1234567890.dkr.ecr.us-east-1.amazonaws.com/udumulas-lms-backend:prod
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE must be set in .env}
+    container_name: udumulas_lms_backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL (RDS endpoint) must be set in .env}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in .env}
+      JWT_ALGORITHM: HS256
+      JWT_EXPIRE_HOURS: "8"
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin@1234}
+      # ── File storage for customer uploads (ID proofs, signatures) ──
+      # local (default) keeps files on the box; s3 stores them in Amazon S3
+      # so they survive instance death and are shared across instances.
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_PREFIX: ${S3_PREFIX:-}
+      AWS_REGION: ${AWS_REGION:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGENT_PROVIDER: ${AGENT_PROVIDER:-auto}
+      APP_ENV: ${APP_ENV:-production}
+      TZ: ${TZ:-Asia/Kolkata}
+      PYTHONUNBUFFERED: "1"
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+    volumes:
+      - lms_uploads:/app/uploads
+      - lms_logs:/app/logs
+      - lms_backups:/app/backups
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE must be set in .env}
+    container_name: udumulas_lms_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "--tries=1", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nginx:
+    image: nginx:alpine
+    container_name: udumulas_lms_nginx
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_started
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - lms_certs:/etc/letsencrypt:ro
+      - lms_certbot_web:/var/www/certbot
+      - lms_uploads:/var/www/uploads:ro
+    ports:
+      - "80:80"
+      - "443:443"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  lms_uploads:
+  lms_logs:
+  lms_backups:
+  lms_certs:
+  lms_certbot_web:

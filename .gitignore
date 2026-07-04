@@ -33,4 +33,13 @@ backend/backups/
 .vscode/
 .idea/
 .DS_Store
-.zencoder/
+.zencoder/# Terraform
+infra/.terraform/
+infra/.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+# never commit real tfvars with secrets (use TF_VAR_* env in CI)
+infra/envs/*.local.tfvars

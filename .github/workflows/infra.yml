@@ -1,0 +1,120 @@
+name: Infrastructure (Terraform)
+
+# ════════════════════════════════════════════════════════════════════
+#  Manual, input-driven infra pipeline. You pick the environment and the
+#  action from dropdowns; the pipeline does the rest — no hand-editing.
+#
+#    environment : staging | production
+#    action      : plan (preview) | apply (create/update) | destroy
+#
+#  Secrets that seed SSM are provided as GitHub secrets and passed to
+#  Terraform as TF_VAR_* — never committed. Terraform state lives in S3
+#  (created once by scripts/bootstrap-tf-backend.sh).
+#
+#  Required GitHub secrets (shared):
+#    AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, AWS_ACCOUNT_ID
+#    TF_STATE_BUCKET        S3 bucket holding Terraform state
+#    TF_LOCK_TABLE          DynamoDB table for state locking
+#    SSH_PUBLIC_KEY         public key for EC2 admin access
+#  Per environment (GitHub Environments staging/production):
+#    TF_VAR_JWT_SECRET_KEY, TF_VAR_DEFAULT_ADMIN_PASSWORD
+#    TF_VAR_ANTHROPIC_API_KEY (optional)
+# ════════════════════════════════════════════════════════════════════
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+      action:
+        description: "Terraform action"
+        required: true
+        default: plan
+        type: choice
+        options: [plan, apply, destroy]
+
+concurrency:
+  group: infra-${{ github.event.inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+      # Secrets seeded into SSM by Terraform (never printed).
+      TF_VAR_jwt_secret_key: ${{ secrets.TF_VAR_JWT_SECRET_KEY }}
+      TF_VAR_default_admin_password: ${{ secrets.TF_VAR_DEFAULT_ADMIN_PASSWORD }}
+      TF_VAR_anthropic_api_key: ${{ secrets.TF_VAR_ANTHROPIC_API_KEY }}
+      TF_VAR_ssh_public_key: ${{ secrets.SSH_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Pre-flight readiness check
+        env:
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+          TF_LOCK_TABLE: ${{ secrets.TF_LOCK_TABLE }}
+        run: |
+          # Verifies credentials, state backend, secrets, and RDS engine
+          # availability in ONE place before we touch anything. Fails fast
+          # with a clear list instead of erroring deep inside terraform.
+          bash ../scripts/preflight-check.sh
+
+      - name: Terraform init (remote state in S3)
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}" \
+            -backend-config="key=udumulas-lms/${{ github.event.inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=${{ secrets.AWS_REGION }}" \
+            -backend-config="dynamodb_table=${{ secrets.TF_LOCK_TABLE }}" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform format check
+        run: terraform fmt -check -recursive
+        continue-on-error: true
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform plan
+        if: github.event.inputs.action == 'plan' || github.event.inputs.action == 'apply'
+        run: |
+          terraform plan \
+            -var-file="envs/${{ github.event.inputs.environment }}.tfvars" \
+            -out=tfplan
+
+      - name: Terraform apply
+        if: github.event.inputs.action == 'apply'
+        run: terraform apply -auto-approve tfplan
+
+      - name: Terraform destroy
+        if: github.event.inputs.action == 'destroy'
+        run: |
+          terraform destroy -auto-approve \
+            -var-file="envs/${{ github.event.inputs.environment }}.tfvars"
+
+      - name: Publish outputs (for the app deploy)
+        if: github.event.inputs.action == 'apply'
+        run: |
+          echo "### Infrastructure outputs for ${{ github.event.inputs.environment }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          terraform output >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "App server IP: $(terraform output -raw app_public_ip 2>/dev/null || echo n/a)" >> "$GITHUB_STEP_SUMMARY"

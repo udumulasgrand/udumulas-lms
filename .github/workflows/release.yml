@@ -1,0 +1,156 @@
+name: Release (staging → approval → production)
+
+# ════════════════════════════════════════════════════════════════════
+#  Gated promotion pipeline.
+#
+#    1. build-and-push   — build images ONCE, push to ECR.
+#    2. deploy-staging   — deploy to non-prod, run health checks.
+#    3. deploy-production — WAITS for manual approval (GitHub environment
+#                           protection on 'production'), then deploys and
+#                           health-checks prod.
+#
+#  Production only runs after staging succeeds AND a human approves. The
+#  approver sees the component names / image tags in the run summary
+#  before clicking Approve.
+#
+#  Trigger:
+#    • push to main            → full pipeline (staging → approve → prod)
+#    • manual (workflow_dispatch) with 'target':
+#        staging_only  → build + deploy staging, stop
+#        full          → staging → approve → production
+#
+#  ── One-time setup for the approval gate ─────────────────────────────
+#  Settings → Environments → 'production' → enable "Required reviewers"
+#  and add yourself. That is what makes deploy-production pause and wait.
+#  (No reviewers on 'staging', so staging flows automatically.)
+# ════════════════════════════════════════════════════════════════════
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "How far to promote"
+        required: true
+        default: full
+        type: choice
+        options: [staging_only, full]
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  # Tests gate everything — a failing test blocks the whole release.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  # ── 1. Build both images ONCE, push to ECR ────────────────────────
+  build-and-push:
+    needs: tests
+    runs-on: ubuntu-latest
+    outputs:
+      backend_image: ${{ steps.refs.outputs.backend_image }}
+      frontend_image: ${{ steps.refs.outputs.frontend_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve build account and role
+        id: acct
+        run: |
+          # Images are built once in the STAGING account's ECR and promoted.
+          ACCT="${{ secrets.AWS_ACCOUNT_ID_STAGING }}"
+          [ -n "$ACCT" ] || ACCT="${{ secrets.AWS_ACCOUNT_ID }}"
+          if [ -z "$ACCT" ]; then
+            echo "✗ Set AWS_ACCOUNT_ID_STAGING (or AWS_ACCOUNT_ID) secret."
+            exit 1
+          fi
+          echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
+          echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.acct.outputs.role_arn }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Ensure ECR repositories exist
+        run: |
+          for repo in udumulas-lms-backend udumulas-lms-frontend; do
+            aws ecr describe-repositories --repository-names "$repo" >/dev/null 2>&1 \
+              || aws ecr create-repository --repository-name "$repo" \
+                   --image-scanning-configuration scanOnPush=true >/dev/null
+          done
+
+      - name: Compute image references
+        id: refs
+        run: |
+          REG="${{ steps.acct.outputs.account_id }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com"
+          SHA="${GITHUB_SHA::7}"
+          # Deploy the immutable :sha tag to BOTH environments — the exact
+          # same artifact is promoted from staging to prod (no rebuild).
+          echo "backend_image=$REG/udumulas-lms-backend:$SHA"   >> "$GITHUB_OUTPUT"
+          echo "frontend_image=$REG/udumulas-lms-frontend:$SHA" >> "$GITHUB_OUTPUT"
+          echo "REG=$REG" >> "$GITHUB_ENV"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+
+      - name: Build & push backend
+        run: |
+          docker build -t "$REG/udumulas-lms-backend:$SHA" -f backend/Dockerfile backend
+          docker push "$REG/udumulas-lms-backend:$SHA"
+
+      - name: Build & push frontend
+        run: |
+          docker build -t "$REG/udumulas-lms-frontend:$SHA" \
+            --build-arg VITE_API_URL=/api -f frontend/Dockerfile frontend
+          docker push "$REG/udumulas-lms-frontend:$SHA"
+
+      - name: Summary
+        run: |
+          {
+            echo "## Built image (promoted to both environments)"
+            echo "- Backend: \`${{ steps.refs.outputs.backend_image }}\`"
+            echo "- Frontend: \`${{ steps.refs.outputs.frontend_image }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── 2. Deploy to STAGING (no approval; flows automatically) ───────
+  deploy-staging:
+    needs: build-and-push
+    uses: ./.github/workflows/deploy-reusable.yml
+    with:
+      environment: staging
+      backend_image: ${{ needs.build-and-push.outputs.backend_image }}
+      frontend_image: ${{ needs.build-and-push.outputs.frontend_image }}
+      # Account resolution inside the reusable workflow: the aws_account_id
+      # input is blank here, so it falls back to the environment-scoped
+      # AWS_ACCOUNT_ID secret. Set AWS_ACCOUNT_ID in the GitHub 'staging'
+      # environment to the staging account (and in 'production' to the prod
+      # account) — that is how prod and non-prod target different accounts.
+      aws_account_id: ""
+    secrets: inherit
+
+  # ── 3. Deploy to PRODUCTION (waits for manual approval) ───────────
+  #  This job targets the 'production' environment inside the reusable
+  #  workflow. With Required Reviewers enabled on that environment, the
+  #  run PAUSES here until a human approves — after staging has proven
+  #  the exact same image healthy.
+  deploy-production:
+    needs: [build-and-push, deploy-staging]
+    if: github.event_name == 'push' || github.event.inputs.target == 'full'
+    uses: ./.github/workflows/deploy-reusable.yml
+    with:
+      environment: production
+      backend_image: ${{ needs.build-and-push.outputs.backend_image }}
+      frontend_image: ${{ needs.build-and-push.outputs.frontend_image }}
+      # Uses the 'production' environment's AWS_ACCOUNT_ID secret — so prod
+      # deploys to the prod account even though the image was built in staging.
+      aws_account_id: ""
+    secrets: inherit

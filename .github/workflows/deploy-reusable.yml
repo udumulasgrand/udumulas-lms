@@ -1,0 +1,328 @@
+name: Deploy (reusable)
+
+# ════════════════════════════════════════════════════════════════════
+#  Reusable deploy workflow — called once per environment by release.yml.
+#  Deploys a pre-built image (already in ECR) to the target environment's
+#  EC2 box, configured from Terraform outputs, with health checks and
+#  automatic rollback.
+#
+#  It targets the GitHub "environment" passed in, so protection rules
+#  (e.g. required reviewers on production) pause the run for approval
+#  BEFORE any of these steps execute.
+# ════════════════════════════════════════════════════════════════════
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Target environment (staging or production)"
+        required: true
+        type: string
+      backend_image:
+        description: "Full ECR ref of the backend image to deploy"
+        required: true
+        type: string
+      frontend_image:
+        description: "Full ECR ref of the frontend image to deploy"
+        required: true
+        type: string
+      aws_account_id:
+        description: "Target AWS account ID (blank = use AWS_ACCOUNT_ID secret)"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      AWS_REGION:
+        required: true
+      AWS_ACCOUNT_ID:
+        required: false
+      TF_STATE_BUCKET:
+        required: false
+      TF_LOCK_TABLE:
+        required: false
+      EC2_HOST:
+        required: false
+      EC2_USER:
+        required: true
+      EC2_SSH_KEY:
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Targeting the environment is what triggers approval gates / secrets.
+    environment: ${{ inputs.environment }}
+    env:
+      EC2_USER: ${{ secrets.EC2_USER }}
+      APP_DIR: /opt/udumulas-lms
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      BACKEND_IMAGE: ${{ inputs.backend_image }}
+      FRONTEND_IMAGE: ${{ inputs.frontend_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve target account and role
+        id: acct
+        run: |
+          ACCT="${{ inputs.aws_account_id }}"
+          [ -n "$ACCT" ] || ACCT="${{ secrets.AWS_ACCOUNT_ID }}"
+          if [ -z "$ACCT" ]; then
+            echo "✗ No target account. Pass aws_account_id or set AWS_ACCOUNT_ID secret."
+            exit 1
+          fi
+          echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
+          echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.acct.outputs.role_arn }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      # ── Show exactly what is about to be deployed, and where ──────────
+      # This is the visibility gate: every component name is printed in the
+      # run summary BEFORE anything changes, so an approver reviewing the
+      # production gate sees precisely what they're approving.
+      - name: Show deployment plan (components)
+        run: |
+          {
+            echo "## Deploying to \`${{ inputs.environment }}\`"
+            echo ""
+            echo "| Component | Value |"
+            echo "|---|---|"
+            echo "| Environment | ${{ inputs.environment }} |"
+            echo "| Backend image | \`${{ inputs.backend_image }}\` |"
+            echo "| Frontend image | \`${{ inputs.frontend_image }}\` |"
+            echo "| Region | ${{ secrets.AWS_REGION }} |"
+            echo "| Compose file | docker-compose.deploy.yml |"
+            echo "| App dir on box | /opt/udumulas-lms |"
+            echo "| Config source | SSM Parameter Store (/udumulas-lms/${{ inputs.environment }}/*) |"
+            echo "| Uploads storage | S3 (resolved from Terraform output) |"
+            echo ""
+            echo "Infra values (RDS endpoint, S3 bucket, app IP) are read from"
+            echo "Terraform state for this environment in the next step."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployment plan written to the run summary."
+
+      - name: Read infrastructure outputs
+        id: infra
+        env:
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+        run: |
+          set -e
+          if [ ! -d infra ]; then
+            echo "note: no infra/ dir; falling back to EC2_HOST secret and hand-set .env"
+            echo "have_infra=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          cd infra
+          terraform init -input=false \
+            -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}" \
+            -backend-config="key=udumulas-lms/${{ inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=${{ secrets.AWS_REGION }}" \
+            -backend-config="dynamodb_table=${{ secrets.TF_LOCK_TABLE }}" \
+            -backend-config="encrypt=true" >/dev/null 2>&1 \
+            || { echo "have_infra=false" >> "$GITHUB_OUTPUT"; echo "note: terraform init failed; using secret fallback"; exit 0; }
+          IP=$(terraform output -raw app_public_ip 2>/dev/null || echo "")
+          BUCKET=$(terraform output -raw uploads_bucket 2>/dev/null || echo "")
+          SSM_PREFIX=$(terraform output -raw ssm_prefix 2>/dev/null || echo "")
+          RDS=$(terraform output -raw rds_endpoint 2>/dev/null || echo "")
+          CORS=$(terraform output -raw cors_origins 2>/dev/null || echo "*")
+          echo "have_infra=true" >> "$GITHUB_OUTPUT"
+          echo "app_ip=$IP" >> "$GITHUB_OUTPUT"
+          echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
+          echo "ssm_prefix=$SSM_PREFIX" >> "$GITHUB_OUTPUT"
+          echo "cors=$CORS" >> "$GITHUB_OUTPUT"
+          # Print the resolved component names into the summary too.
+          {
+            echo ""
+            echo "### Resolved infrastructure (from Terraform)"
+            echo "- App server IP: \`${IP:-n/a}\`"
+            echo "- Uploads bucket: \`${BUCKET:-n/a}\`"
+            echo "- RDS endpoint: \`${RDS:-n/a}\`"
+            echo "- SSM prefix: \`${SSM_PREFIX:-n/a}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Resolve target host
+        run: |
+          if [ "${{ steps.infra.outputs.have_infra }}" = "true" ] && [ -n "${{ steps.infra.outputs.app_ip }}" ]; then
+            echo "EC2_HOST=${{ steps.infra.outputs.app_ip }}" >> "$GITHUB_ENV"
+          else
+            echo "EC2_HOST=${{ secrets.EC2_HOST }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up SSH
+        run: |
+          set -e
+          [ -n "${EC2_HOST}" ] || { echo "✗ No target host (neither Terraform output nor EC2_HOST secret)."; exit 1; }
+          [ -n "${{ secrets.EC2_SSH_KEY }}" ] || { echo "✗ EC2_SSH_KEY secret missing."; exit 1; }
+          [ -n "${EC2_USER}" ] || { echo "✗ EC2_USER secret missing."; exit 1; }
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null 2>&1 || { echo "✗ EC2_SSH_KEY is not a valid private key."; exit 1; }
+          ssh-keyscan -H "${EC2_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -o ConnectTimeout=15 -o BatchMode=yes \
+              "${EC2_USER}@${EC2_HOST}" 'echo SSH_OK' \
+            || { echo "✗ Cannot SSH to ${EC2_USER}@${EC2_HOST}."; exit 1; }
+
+      - name: Sync deploy config to EC2 (no source, no secrets)
+        run: |
+          rsync -avz --delete \
+            --include='docker-compose.deploy.yml' \
+            --include='migrate.sql' \
+            --include='pre-deploy-cleanup.sh' \
+            --include='nginx/' --include='nginx/***' \
+            --exclude='*' \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no" \
+            ./ "${EC2_USER}@${EC2_HOST}:${APP_DIR}/"
+
+      - name: Free disk and memory on EC2 (pre-deploy cleanup)
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "
+            cd ${APP_DIR} 2>/dev/null || true
+            export APP_DIR='${APP_DIR}'
+            if [ -f ${APP_DIR}/pre-deploy-cleanup.sh ]; then
+              bash ${APP_DIR}/pre-deploy-cleanup.sh
+            else
+              echo 'note: pre-deploy-cleanup.sh not found; running minimal inline cleanup'
+              docker system prune -af || true
+              sudo journalctl --vacuum-time=7d || true
+              sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null || true
+            fi
+          "
+
+      - name: Generate .env on the box from infra outputs
+        if: steps.infra.outputs.have_infra == 'true'
+        run: |
+          BUCKET='${{ steps.infra.outputs.bucket }}'
+          SSM_PREFIX='${{ steps.infra.outputs.ssm_prefix }}'
+          REGION='${{ secrets.AWS_REGION }}'
+          ENVNAME='${{ inputs.environment }}'
+          CORS='${{ steps.infra.outputs.cors }}'
+          ENV_CONTENT="APP_ENV=${ENVNAME}
+          CONFIG_SOURCE=ssm
+          DB_AUTO_MIGRATE=false
+          SSM_PREFIX=${SSM_PREFIX}
+          AWS_REGION=${REGION}
+          STORAGE_BACKEND=s3
+          S3_BUCKET=${BUCKET}
+          S3_PREFIX=${ENVNAME}/
+          CORS_ORIGINS=${CORS}
+          UVICORN_WORKERS=2
+          TZ=Asia/Kolkata
+          BACKEND_IMAGE=${BACKEND_IMAGE}
+          FRONTEND_IMAGE=${FRONTEND_IMAGE}"
+          ENV_CONTENT=$(echo "$ENV_CONTENT" | sed 's/^          //')
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "mkdir -p ${APP_DIR} && cat > ${APP_DIR}/.env" <<< "$ENV_CONTENT"
+          echo "Generated .env on the box from infra outputs (secrets stay in SSM)."
+
+      - name: Pull images, migrate, and roll the stack
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "
+            set -e
+            cd ${APP_DIR}
+
+            [ -f .env ] || { echo '✗ FATAL: .env missing. Run the infra workflow (preferred) or copy .env.*.example and fill it in.'; exit 1; }
+
+            if [ -x /usr/local/bin/ecr-login.sh ]; then
+              sudo /usr/local/bin/ecr-login.sh || echo 'note: ecr-login refresh failed; relying on existing token'
+            fi
+
+            if grep -q '^BACKEND_IMAGE=' .env 2>/dev/null; then
+              { grep '^BACKEND_IMAGE='  .env; grep '^FRONTEND_IMAGE=' .env; } > .env.prev 2>/dev/null || true
+            fi
+
+            set_env_var() {
+              key=\"\$1\"; val=\"\$2\"
+              if grep -q \"^\${key}=\" .env; then
+                sed -i \"s|^\${key}=.*|\${key}=\${val}|\" .env
+              else
+                printf '%s=%s\n' \"\${key}\" \"\${val}\" >> .env
+              fi
+            }
+            set_env_var BACKEND_IMAGE  '${BACKEND_IMAGE}'
+            set_env_var FRONTEND_IMAGE '${FRONTEND_IMAGE}'
+
+            docker compose -f docker-compose.deploy.yml --env-file .env pull
+
+            set -a; . ./.env; set +a
+            DB_URL=\"\${DATABASE_URL:-}\"
+            if [ -z \"\$DB_URL\" ] && [ \"\${CONFIG_SOURCE:-}\" = 'ssm' ] && [ -n \"\${SSM_PREFIX:-}\" ]; then
+              DB_URL=\$(aws ssm get-parameter --name \"\${SSM_PREFIX}/DATABASE_URL\" --with-decryption --query Parameter.Value --output text --region \"\${AWS_REGION}\" 2>/dev/null || echo '')
+            fi
+            if [ -n \"\$DB_URL\" ] && [ -f migrate.sql ]; then
+              echo '--- Running migrations against RDS ---'
+              docker run --rm -v \"\${PWD}/migrate.sql:/migrate.sql:ro\" postgres:16-alpine \
+                psql \"\$DB_URL\" -v ON_ERROR_STOP=0 -f /migrate.sql \
+                || echo 'Migration note: non-fatal (idempotent).'
+            else
+              echo 'note: no DATABASE_URL available for migration; skipping (app reads it from SSM at runtime).'
+            fi
+
+            docker compose -f docker-compose.deploy.yml --env-file .env up -d --no-build --remove-orphans
+            docker image prune -f || true
+            docker compose -f docker-compose.deploy.yml --env-file .env ps
+          "
+
+      - name: Wait for backend healthy
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "
+            for i in \$(seq 1 24); do
+              s=\$(docker inspect --format='{{.State.Health.Status}}' udumulas_lms_backend 2>/dev/null || echo unknown)
+              [ \"\$s\" = healthy ] && { echo \"✓ backend healthy after \$((i*5))s\"; exit 0; }
+              echo \"attempt \$i/24: backend=\$s\"; sleep 5
+            done
+            echo '✗ backend never healthy'; cd ${APP_DIR}
+            docker compose -f docker-compose.deploy.yml --env-file .env logs --tail=200 backend || true
+            exit 1
+          "
+
+      - name: External health check
+        run: |
+          for i in $(seq 1 15); do
+            if curl -fsS --max-time 5 "http://${EC2_HOST}/api/health" >/tmp/h.json; then
+              echo "--- /api/health ---"; cat /tmp/h.json; echo
+              echo "✓ Deployed to ${{ inputs.environment }}" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "attempt $i/15: not ready"; sleep 6
+          done
+          echo "✗ external health check failed"; exit 1
+
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          echo "A deploy step failed — attempting automatic rollback to the previous image."
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no \
+              "${EC2_USER}@${EC2_HOST}" "
+            set -e
+            cd ${APP_DIR}
+            if [ -f .env.prev ]; then
+              echo 'Restoring previous image tags from .env.prev ...'
+              PREV_B=\$(grep '^BACKEND_IMAGE='  .env.prev | head -1 | cut -d= -f2-)
+              PREV_F=\$(grep '^FRONTEND_IMAGE=' .env.prev | head -1 | cut -d= -f2-)
+              if [ -n \"\$PREV_B\" ]; then sed -i \"s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=\$PREV_B|\"  .env; fi
+              if [ -n \"\$PREV_F\" ]; then sed -i \"s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=\$PREV_F|\" .env; fi
+              docker compose -f docker-compose.deploy.yml --env-file .env pull || true
+              docker compose -f docker-compose.deploy.yml --env-file .env up -d --no-build --remove-orphans || true
+              docker compose -f docker-compose.deploy.yml --env-file .env ps || true
+            else
+              echo 'No .env.prev found — cannot auto-rollback.'
+              docker compose -f docker-compose.deploy.yml --env-file .env ps || true
+            fi
+          "
+          echo "::error::Deploy to ${{ inputs.environment }} failed; rolled back. Investigate before retrying."
+          exit 1

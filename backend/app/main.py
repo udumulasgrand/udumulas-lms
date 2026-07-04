@@ -74,14 +74,24 @@ async def lifespan(app: FastAPI):
         logger.error("Database never became ready: %s", last_err)
         raise RuntimeError("Database connection could not be established on startup")
 
-    Base.metadata.create_all(bind=engine)
-    # Add any columns introduced by a new release to pre-existing tables.
-    # Safe (additive-only) and idempotent — see app/auto_migrate.py.
-    try:
-        from .auto_migrate import run_additive_migrations
-        run_additive_migrations(engine)
-    except Exception as e:
-        logger.error("Auto-migration failed: %s", e)
+    # Schema management on startup.
+    #
+    # In production, the pipeline's "database" stage owns schema changes (the
+    # versioned migrations in db/migrations/). Set DB_AUTO_MIGRATE=false there
+    # so the app never races the pipeline or silently alters the schema.
+    #
+    # In local dev (default), the app still auto-creates tables and applies
+    # additive column migrations so you can run with zero setup.
+    auto_migrate = os.getenv("DB_AUTO_MIGRATE", "true").strip().lower() != "false"
+    if auto_migrate:
+        Base.metadata.create_all(bind=engine)
+        try:
+            from .auto_migrate import run_additive_migrations
+            run_additive_migrations(engine)
+        except Exception as e:
+            logger.error("Auto-migration failed: %s", e)
+    else:
+        logger.info("DB_AUTO_MIGRATE=false — skipping startup schema changes (pipeline owns migrations)")
     seed_initial_data()
     start_scheduler()
     logger.info("Application started successfully")

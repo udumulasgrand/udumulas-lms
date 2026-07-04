@@ -1,0 +1,366 @@
+name: Pipeline (select source)
+
+# ════════════════════════════════════════════════════════════════════
+#  Single controlled entry point. You choose WHAT to run:
+#
+#    source = infra  → provision/update infrastructure ONLY (Terraform)
+#    source = code   → build + deploy the APPLICATION ONLY
+#    source = both   → infra first, then code
+#
+#  Plus:
+#    environment = staging | production
+#    infra_action = plan | apply   (only used when source includes infra)
+#
+#  Tests always run first. If they fail, nothing deploys.
+#  Production deploys still pass through the approval gate (environment
+#  protection on 'production').
+#
+#  This does not replace the automatic workflows:
+#    • push develop → deploy-v2.yml (fast staging)
+#    • push main    → release.yml   (staging → approval → prod)
+#  It's the MANUAL, pick-what-you-want control surface for infra + code.
+# ════════════════════════════════════════════════════════════════════
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "What to run"
+        required: true
+        default: all
+        type: choice
+        options: [infra, database, code, all]
+      environment:
+        description: "Target name (any lowercase slug: staging, production, dev, client-a, demo). Must have a matching envs/<name>.tfvars."
+        required: true
+        default: staging
+        type: string
+      aws_account_id:
+        description: "Target AWS account ID to deploy into. Required — this is what lets the SAME source deploy to ANY account."
+        required: true
+        type: string
+      infra_action:
+        description: "Terraform action (only when source includes infra)"
+        required: true
+        default: plan
+        type: choice
+        options: [plan, apply]
+
+concurrency:
+  group: pipeline-${{ github.event.inputs.environment }}
+  cancel-in-progress: false
+
+# OIDC: allow the workflow to request a GitHub identity token so it can
+# assume an AWS role with NO stored static keys.
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  # ── Tests always run first and gate everything ────────────────────
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  # ── Infra: only when source is 'infra' or 'both' ──────────────────
+  infra:
+    needs: tests
+    if: github.event.inputs.source == 'infra' || github.event.inputs.source == 'all'
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      TF_VAR_jwt_secret_key: ${{ secrets.TF_VAR_JWT_SECRET_KEY }}
+      TF_VAR_default_admin_password: ${{ secrets.TF_VAR_DEFAULT_ADMIN_PASSWORD }}
+      TF_VAR_anthropic_api_key: ${{ secrets.TF_VAR_ANTHROPIC_API_KEY }}
+      TF_VAR_ssh_public_key: ${{ secrets.SSH_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate target config exists
+        run: |
+          TFVARS="infra/envs/${{ github.event.inputs.environment }}.tfvars"
+          if [ ! -f "$TFVARS" ]; then
+            echo "✗ No tfvars for target '${{ github.event.inputs.environment }}'."
+            echo "  Create $TFVARS (copy infra/envs/TEMPLATE.tfvars.example) and commit it."
+            echo "  This is how the SAME source targets a new account: one tfvars per target."
+            exit 1
+          fi
+          # Account ID must be 12 digits.
+          case "${{ github.event.inputs.aws_account_id }}" in
+            [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) : ;;
+            *) echo "✗ aws_account_id must be a 12-digit AWS account number."; exit 1 ;;
+          esac
+          echo "✓ target '${{ github.event.inputs.environment }}' → account ${{ github.event.inputs.aws_account_id }}"
+
+      # Resolve the TARGET ACCOUNT. Priority:
+      #   1. the aws_account_id input (if you typed one)
+      #   2. the environment's AWS_ACCOUNT_ID secret
+      # The role name is fixed (created by the bootstrap), so the role ARN
+      # is fully determined by the account — that is how the account becomes
+      # a parameter.
+      - name: Resolve target account and role
+        id: acct
+        run: |
+          ACCT="${{ github.event.inputs.aws_account_id }}"
+          [ -n "$ACCT" ] || ACCT="${{ secrets.AWS_ACCOUNT_ID }}"
+          if [ -z "$ACCT" ]; then
+            echo "✗ No target account. Provide the aws_account_id input or set the AWS_ACCOUNT_ID secret for this environment."
+            exit 1
+          fi
+          echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
+          echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
+          echo "Target account: $ACCT"
+
+      # Assume that account's role via OIDC — no static keys anywhere.
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.acct.outputs.role_arn }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Pre-flight readiness check
+        env:
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          AWS_ACCOUNT_ID: ${{ steps.acct.outputs.account_id }}
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+          TF_LOCK_TABLE: ${{ secrets.TF_LOCK_TABLE }}
+        run: bash ../scripts/preflight-check.sh
+
+      - name: Terraform init
+        run: |
+          terraform init \
+            -backend-config="bucket=udumulas-lms-tfstate-${{ steps.acct.outputs.account_id }}" \
+            -backend-config="key=udumulas-lms/${{ github.event.inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=${{ secrets.AWS_REGION }}" \
+            -backend-config="dynamodb_table=udumulas-lms-tflock" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform plan
+        run: terraform plan -var-file="envs/${{ github.event.inputs.environment }}.tfvars" -out=tfplan
+
+      - name: Terraform apply
+        if: github.event.inputs.infra_action == 'apply'
+        run: terraform apply -auto-approve tfplan
+
+      - name: Publish infra outputs
+        if: github.event.inputs.infra_action == 'apply'
+        run: |
+          {
+            echo "### Infra applied to ${{ github.event.inputs.environment }} (account ${{ steps.acct.outputs.account_id }})"
+            echo '```'
+            terraform output 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── Database: apply schema migrations. Runs for 'database' or 'all'.
+  #  Ordering: waits for infra (so the DB exists) when infra also ran.
+  database:
+    needs: [tests, infra]
+    if: |
+      always() &&
+      needs.tests.result == 'success' &&
+      (github.event.inputs.source == 'database' || github.event.inputs.source == 'all') &&
+      (needs.infra.result == 'success' || needs.infra.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve target account and role
+        id: acct
+        run: |
+          ACCT="${{ github.event.inputs.aws_account_id }}"
+          [ -n "$ACCT" ] || ACCT="${{ secrets.AWS_ACCOUNT_ID }}"
+          [ -n "$ACCT" ] || { echo "✗ No target account."; exit 1; }
+          echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
+          echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.acct.outputs.role_arn }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      # RDS is private (in-VPC, no public access). The runner can't reach it
+      # directly, so migrations run FROM the app EC2 box (which is in the VPC
+      # and has the SSM read + network path). We SSH in and run the migration
+      # runner there, pulling DATABASE_URL from SSM.
+      - name: Read infra outputs (app host)
+        id: infra
+        run: |
+          cd infra
+          terraform init -input=false \
+            -backend-config="bucket=udumulas-lms-tfstate-${{ steps.acct.outputs.account_id }}" \
+            -backend-config="key=udumulas-lms/${{ github.event.inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=${{ secrets.AWS_REGION }}" \
+            -backend-config="dynamodb_table=udumulas-lms-tflock" \
+            -backend-config="encrypt=true" >/dev/null 2>&1 || true
+          echo "app_ip=$(terraform output -raw app_public_ip 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
+          echo "rds_endpoint=$(terraform output -raw rds_endpoint 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
+          echo "db_name=$(terraform output -raw db_name 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
+          echo "db_username=$(terraform output -raw db_username 2>/dev/null || echo '')" >> "$GITHUB_OUTPUT"
+          echo "db_port=$(terraform output -raw db_port 2>/dev/null || echo '5432')" >> "$GITHUB_OUTPUT"
+          echo "ssm_prefix=$(terraform output -raw ssm_prefix 2>/dev/null || echo '/udumulas-lms/${{ github.event.inputs.environment }}')" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Set up SSH to app box
+        run: |
+          HOST="${{ steps.infra.outputs.app_ip }}"
+          [ -n "$HOST" ] || HOST="${{ secrets.EC2_HOST }}"
+          [ -n "$HOST" ] || { echo "✗ No app host to run migrations from."; exit 1; }
+          echo "APP_HOST=$HOST" >> "$GITHUB_ENV"
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Copy migrations to app box and run them
+        run: |
+          USER="${{ secrets.EC2_USER }}"
+          # Ship the db/ dir (migrations + runner) to the box.
+          rsync -avz -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no" \
+            db/ "${USER}@${APP_HOST}:/opt/udumulas-lms/db/"
+          # Run migrations there — DATABASE_URL is pulled from SSM by the runner.
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${USER}@${APP_HOST}" "
+            cd /opt/udumulas-lms
+            SSM_PREFIX='${{ steps.infra.outputs.ssm_prefix }}' \
+            AWS_REGION='${{ secrets.AWS_REGION }}' \
+            bash db/run-migrations.sh
+          "
+
+      # After the DB is migrated, hand back the connection info so you can
+      # connect from your laptop — including the SSH-tunnel recipe, since
+      # RDS is private and not reachable directly from the internet.
+      - name: Publish database connection info
+        run: |
+          RDS="${{ steps.infra.outputs.rds_endpoint }}"
+          DBNAME="${{ steps.infra.outputs.db_name }}"; DBNAME="${DBNAME:-<db-name>}"
+          DBUSER="${{ steps.infra.outputs.db_username }}"; DBUSER="${DBUSER:-<db-user>}"
+          DBPORT="${{ steps.infra.outputs.db_port }}"; DBPORT="${DBPORT:-5432}"
+          LOCALPORT="${DB_LOCAL_TUNNEL_PORT:-5433}"
+          HOST="${APP_HOST}"
+          USER="${{ secrets.EC2_USER }}"
+          {
+            echo "## Database ready — how to connect from your laptop"
+            echo ""
+            echo "RDS is private (in-VPC, not public), so connect through an SSH tunnel"
+            echo "via the app server. All values below come from Terraform outputs —"
+            echo "nothing is hardcoded."
+            echo ""
+            echo "**1. Open a tunnel** (local ${LOCALPORT} → RDS:${DBPORT} through the app box):"
+            echo '```bash'
+            echo "ssh -i <your-key.pem> -L ${LOCALPORT}:${RDS:-<rds-endpoint>}:${DBPORT} ${USER}@${HOST:-<app-ip>} -N"
+            echo '```'
+            echo ""
+            echo "**2. In another terminal, fetch the password and connect:**"
+            echo '```bash'
+            echo "# get the full connection string from SSM (needs AWS creds for this account):"
+            echo "aws ssm get-parameter --name ${{ steps.infra.outputs.ssm_prefix }}/DATABASE_URL \\"
+            echo "  --with-decryption --query Parameter.Value --output text --region ${{ secrets.AWS_REGION }}"
+            echo "# then connect through the tunnel (host becomes localhost:${LOCALPORT}):"
+            echo "psql 'postgresql://${DBUSER}:<password>@localhost:${LOCALPORT}/${DBNAME}'"
+            echo '```'
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| RDS endpoint (private) | \`${RDS:-n/a}\` |"
+            echo "| Port | ${DBPORT} |"
+            echo "| Database name | ${DBNAME} |"
+            echo "| Username | ${DBUSER} |"
+            echo "| Password | in SSM: ${{ steps.infra.outputs.ssm_prefix }}/DATABASE_URL |"
+            echo "| Tunnel via | ${USER}@${HOST:-<app-ip>} |"
+            echo "| Local tunnel port | ${LOCALPORT} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Connection info written to the run summary."
+
+  # ── Build image: only when source is 'code' or 'all' ─────────────
+  build:
+    needs: tests
+    if: github.event.inputs.source == 'code' || github.event.inputs.source == 'all'
+    runs-on: ubuntu-latest
+    outputs:
+      backend_image: ${{ steps.refs.outputs.backend_image }}
+      frontend_image: ${{ steps.refs.outputs.frontend_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve target account and role
+        id: acct
+        run: |
+          ACCT="${{ github.event.inputs.aws_account_id }}"
+          [ -n "$ACCT" ] || ACCT="${{ secrets.AWS_ACCOUNT_ID }}"
+          if [ -z "$ACCT" ]; then
+            echo "✗ No target account. Provide aws_account_id input or set AWS_ACCOUNT_ID secret."
+            exit 1
+          fi
+          echo "account_id=$ACCT" >> "$GITHUB_OUTPUT"
+          echo "role_arn=arn:aws:iam::${ACCT}:role/udumulas-lms-gha-deploy" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.acct.outputs.role_arn }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Ensure ECR repositories exist
+        run: |
+          for repo in udumulas-lms-backend udumulas-lms-frontend; do
+            aws ecr describe-repositories --repository-names "$repo" >/dev/null 2>&1 \
+              || aws ecr create-repository --repository-name "$repo" \
+                   --image-scanning-configuration scanOnPush=true >/dev/null
+          done
+
+      - name: Compute image references
+        id: refs
+        run: |
+          # Registry is derived from the ASSUMED account, so images always
+          # land in the target account's ECR — no hardcoded account.
+          REG="${{ steps.acct.outputs.account_id }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com"
+          SHA="${GITHUB_SHA::7}"
+          echo "backend_image=$REG/udumulas-lms-backend:$SHA"   >> "$GITHUB_OUTPUT"
+          echo "frontend_image=$REG/udumulas-lms-frontend:$SHA" >> "$GITHUB_OUTPUT"
+          echo "REG=$REG" >> "$GITHUB_ENV"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+
+      - name: Build & push backend
+        run: |
+          docker build -t "$REG/udumulas-lms-backend:$SHA" -f backend/Dockerfile backend
+          docker push "$REG/udumulas-lms-backend:$SHA"
+
+      - name: Build & push frontend
+        run: |
+          docker build -t "$REG/udumulas-lms-frontend:$SHA" \
+            --build-arg VITE_API_URL=/api -f frontend/Dockerfile frontend
+          docker push "$REG/udumulas-lms-frontend:$SHA"
+
+  # ── Deploy code: runs after build AND database. Ordering across the
+  #  whole pipeline is infra → database → code.
+  deploy:
+    needs: [build, infra, database]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      (needs.infra.result == 'success' || needs.infra.result == 'skipped') &&
+      (needs.database.result == 'success' || needs.database.result == 'skipped')
+    uses: ./.github/workflows/deploy-reusable.yml
+    with:
+      environment: ${{ github.event.inputs.environment }}
+      backend_image: ${{ needs.build.outputs.backend_image }}
+      frontend_image: ${{ needs.build.outputs.frontend_image }}
+      aws_account_id: ${{ github.event.inputs.aws_account_id }}
+    secrets: inherit

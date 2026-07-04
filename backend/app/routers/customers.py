@@ -283,13 +283,14 @@ async def upload_id_proof(
 
     # Same naming scheme as create_checkin: {customer_id}_{uuid}{ext}
     fname = f"{customer.customer_id}_{uuid.uuid4().hex}{ext}"
-    save_dir = os.path.join(UPLOAD_DIR, "id_proofs")
-    os.makedirs(save_dir, exist_ok=True)
-    save_path = os.path.join(save_dir, fname)
-    with open(save_path, "wb") as f:
-        f.write(content)
+    key = f"id_proofs/{fname}"
+    from ..storage import save_bytes, StorageError
+    try:
+        save_bytes(key, content)
+    except StorageError as e:
+        raise HTTPException(status_code=500, detail=f"Could not save ID image: {e}")
 
-    customer.id_proof_path = f"id_proofs/{fname}"
+    customer.id_proof_path = key
     db.commit()
     return {"success": True, "id_proof_path": customer.id_proof_path}
 

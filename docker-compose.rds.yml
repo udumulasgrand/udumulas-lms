@@ -1,0 +1,110 @@
+# ════════════════════════════════════════════════════════════════════
+#  Production docker-compose for EC2 using Amazon RDS for PostgreSQL.
+#
+#  Difference from docker-compose.prod.yml:
+#    • There is NO local `db` service. The database lives in RDS.
+#    • The backend connects to RDS via DATABASE_URL in .env.production.
+#    • Freeing Postgres from the EC2 box removes the #1 cause of the
+#      OOM "sudden shutdown" during builds, and your data survives even
+#      if the instance is terminated.
+#
+#  Run automatically by the GitHub Actions workflow (deploy.yml) once
+#  USE_RDS=true, or manually:
+#    docker compose -f docker-compose.rds.yml --env-file .env.production up -d --build
+# ════════════════════════════════════════════════════════════════════
+
+services:
+  backend:
+    image: udumulas-lms-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: udumulas_lms_backend
+    restart: unless-stopped
+    environment:
+      # Database — points at RDS. Set DATABASE_URL in .env.production to the
+      # RDS endpoint, e.g.
+      #   postgresql://lms_admin:PASSWORD@lms.xxxx.us-east-1.rds.amazonaws.com:5432/udumulas_lms
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must point at RDS in .env.production}
+      # Auth
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in .env.production}
+      JWT_ALGORITHM: HS256
+      JWT_EXPIRE_HOURS: "8"
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin@1234}
+      # Optional AI agent keys
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGENT_PROVIDER: ${AGENT_PROVIDER:-auto}
+      TZ: ${TZ:-Asia/Kolkata}
+      PYTHONUNBUFFERED: "1"
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+    volumes:
+      - lms_uploads:/app/uploads
+      - lms_logs:/app/logs
+      - lms_backups:/app/backups
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    image: udumulas-lms-frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    container_name: udumulas_lms_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "--tries=1", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nginx:
+    image: nginx:alpine
+    container_name: udumulas_lms_nginx
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_started
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/certs:/etc/letsencrypt:ro
+      - lms_uploads:/var/www/uploads:ro
+    ports:
+      - "80:80"
+      - "443:443"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  lms_uploads:
+  lms_logs:
+  lms_backups:
