@@ -1,23 +1,29 @@
 variable "project" {
-  type = string
+  description = "Project slug used to name and prefix resources"
+  type        = string
 }
 variable "environment" {
-  type = string
+  description = "Target/environment name for this deployment"
+  type        = string
 }
 variable "database_url" {
-  type      = string
-  sensitive = true
+  description = "Full Postgres connection string (written to SSM)"
+  type        = string
+  sensitive   = true
 }
 variable "jwt_secret_key" {
-  type      = string
-  sensitive = true
+  description = "JWT signing secret for the app"
+  type        = string
+  sensitive   = true
 }
 variable "default_admin_password" {
-  type      = string
-  sensitive = true
+  description = "First-boot admin password for the app"
+  type        = string
+  sensitive   = true
 }
 variable "anthropic_api_key" {
-  type      = string
-  sensitive = true
-  default   = ""
+  description = "Optional Anthropic API key for the AI agent"
+  type        = string
+  sensitive   = true
+  default     = ""
 }

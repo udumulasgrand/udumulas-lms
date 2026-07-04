@@ -1,32 +1,42 @@
 variable "project" {
-  type = string
+  description = "Project slug used to name and prefix resources"
+  type        = string
 }
 variable "environment" {
-  type = string
+  description = "Target/environment name for this deployment"
+  type        = string
 }
 variable "private_subnet_ids" {
-  type = list(string)
+  description = "IDs of the private subnets for the database"
+  type        = list(string)
 }
 variable "rds_sg_id" {
-  type = string
+  description = "Security group ID for the RDS instance"
+  type        = string
 }
 variable "instance_class" {
-  type = string
+  description = "RDS instance class"
+  type        = string
 }
 variable "allocated_storage" {
-  type = number
+  description = "RDS allocated storage in GB"
+  type        = number
 }
 variable "engine_version" {
-  type = string
+  description = "PostgreSQL engine version"
+  type        = string
 }
 variable "db_name" {
-  type = string
+  description = "Application database name"
+  type        = string
 }
 variable "db_username" {
-  type = string
+  description = "RDS master username"
+  type        = string
 }
 variable "backup_retention_days" {
-  type = number
+  description = "Automated backup retention window in days"
+  type        = number
 }
 
 variable "production_grade" {
