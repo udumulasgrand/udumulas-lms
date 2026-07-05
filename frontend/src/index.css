@@ -133,7 +133,18 @@
   @apply fixed inset-0 bg-slate-950/70 backdrop-blur-md z-[100] flex items-start sm:items-center justify-center overflow-y-auto overscroll-contain;
   padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
 }
-.modal-backdrop.nested, .modal-backdrop-confirm { @apply z-[120]; }
+/* Nested / confirm dialogs sit above the base modal. They must be rendered
+   as SIBLINGS of the base .modal-backdrop (not inside it): a parent with
+   backdrop-filter becomes the containing block for position:fixed children,
+   which would offset the dialog and make it overlap the form. We also drop
+   the extra blur here (blur-on-blur looks muddy) and force centering so the
+   dialog is consistent across browsers and screen sizes. */
+.modal-backdrop.nested, .modal-backdrop-confirm {
+  @apply z-[120] items-center;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: rgba(2, 6, 23, 0.55);
+}
 .modal-box {
   @apply bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full overflow-hidden flex flex-col border border-white/60 animate-modal-pop min-w-0;
   width: min(100%, calc(100vw - 1.5rem));

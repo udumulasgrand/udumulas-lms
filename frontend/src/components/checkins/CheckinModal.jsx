@@ -566,6 +566,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
   }
 
   return (
+    <>
     <div
       className="modal-backdrop"
       onClick={(e) => e.target === e.currentTarget && attemptClose()}
@@ -1159,27 +1160,32 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
         </div>
         )}
       </div>
+    </div>
 
-      {/* "Discard?" confirmation */}
-      {showCloseConfirm && (
-        <div className="modal-backdrop modal-backdrop-confirm"
-          onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}>
-          <div className="modal-box modal-box-sm p-4 sm:p-6">
-            <h3 className="font-display text-lg font-bold text-navy">Discard check-in?</h3>
-            <p className="text-sm text-gray-600 mt-2">
-              You have entered guest details that will be lost. Close anyway?
-            </p>
-            <div className="flex flex-col xs:flex-row gap-3 mt-5">
-              <button type="button" onClick={() => setShowCloseConfirm(false)} className="btn-outline flex-1">
-                Keep Editing
-              </button>
-              <button type="button" onClick={() => { setShowCloseConfirm(false); onClose() }} className="btn-danger flex-1">
-                Discard &amp; Close
-              </button>
-            </div>
+    {/* "Discard?" confirmation — rendered OUTSIDE the blurred backdrop.
+        A parent with backdrop-filter becomes the containing block for
+        position:fixed children, which would offset this dialog and cause
+        it to overlap the form. Keeping it a sibling of the main backdrop
+        makes its `fixed inset-0` resolve against the viewport correctly. */}
+    {showCloseConfirm && (
+      <div className="modal-backdrop modal-backdrop-confirm"
+        onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}>
+        <div className="modal-box modal-box-sm p-4 sm:p-6">
+          <h3 className="font-display text-lg font-bold text-navy">Discard check-in?</h3>
+          <p className="text-sm text-gray-600 mt-2">
+            You have entered guest details that will be lost. Close anyway?
+          </p>
+          <div className="flex flex-col xs:flex-row gap-3 mt-5">
+            <button type="button" onClick={() => setShowCloseConfirm(false)} className="btn-outline flex-1">
+              Keep Editing
+            </button>
+            <button type="button" onClick={() => { setShowCloseConfirm(false); onClose() }} className="btn-danger flex-1">
+              Discard &amp; Close
+            </button>
           </div>
         </div>
-      )}
-    </div>
+      </div>
+    )}
+    </>
   )
 }

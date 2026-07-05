@@ -721,6 +721,7 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
   };
 
   return (
+    <>
     <div
       className="modal-backdrop"
       onClick={(e) => e.target === e.currentTarget && attemptClose()}
@@ -917,27 +918,28 @@ function EditCustomerModal({ customer, onClose, onSuccess }) {
         )}
         </div>
       </div>
+    </div>
 
-      {showCloseConfirm && (
-        <div className="modal-backdrop modal-backdrop-confirm"
-          onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}>
-          <div className="modal-box modal-box-sm p-4 sm:p-6">
-            <h3 className="font-playfair text-lg font-bold text-navy">Discard changes?</h3>
-            <p className="text-sm text-gray-600 mt-2">Your edits to this guest profile will be lost. Close anyway?</p>
-            <div className="flex flex-col sm:flex-row gap-3 mt-5">
-              <button type="button" onClick={() => setShowCloseConfirm(false)}
-                className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">
-                Keep Editing
-              </button>
-              <button type="button" onClick={() => { setShowCloseConfirm(false); onClose(); }}
-                className="flex-1 py-2.5 bg-red-600 text-white rounded-xl text-sm font-bold hover:bg-red-700">
-                Discard &amp; Close
-              </button>
-            </div>
+    {showCloseConfirm && (
+      <div className="modal-backdrop modal-backdrop-confirm"
+        onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}>
+        <div className="modal-box modal-box-sm p-4 sm:p-6">
+          <h3 className="font-playfair text-lg font-bold text-navy">Discard changes?</h3>
+          <p className="text-sm text-gray-600 mt-2">Your edits to this guest profile will be lost. Close anyway?</p>
+          <div className="flex flex-col sm:flex-row gap-3 mt-5">
+            <button type="button" onClick={() => setShowCloseConfirm(false)}
+              className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium hover:bg-gray-50">
+              Keep Editing
+            </button>
+            <button type="button" onClick={() => { setShowCloseConfirm(false); onClose(); }}
+              className="flex-1 py-2.5 bg-red-600 text-white rounded-xl text-sm font-bold hover:bg-red-700">
+              Discard &amp; Close
+            </button>
           </div>
         </div>
-      )}
-    </div>
+      </div>
+    )}
+    </>
   );
 }
 function CheckoutModal({ target, data, setData, loading, onClose, onConfirm }) {
