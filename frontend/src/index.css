@@ -157,7 +157,10 @@
 .modal-box-xl { max-width: min(100%, 80rem); }
 .modal-header { @apply flex items-start justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 border-b border-white/10 shrink-0 min-w-0; }
 .modal-header > div { @apply min-w-0; }
-.modal-body { @apply flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-7 sm:py-6 min-w-0; }
+/* min-height:0 is REQUIRED for a flex child to be allowed to shrink below its
+   content size and therefore scroll. Without it, a tall modal body pushes the
+   box past the viewport and content overlaps instead of scrolling. */
+.modal-body { @apply flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-7 sm:py-6 min-w-0; min-height: 0; }
 .modal-footer { @apply shrink-0 px-4 py-4 sm:px-7 bg-white/95 backdrop-blur border-t border-slate-100 flex flex-col sm:flex-row gap-3; }
 .modal-footer > button, .modal-footer > a { @apply w-full sm:w-auto justify-center; }
 .modal-close-btn { @apply inline-flex items-center justify-center rounded-full p-2 transition-colors hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-gold/70 shrink-0; }
