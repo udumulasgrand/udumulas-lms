@@ -521,56 +521,57 @@ jobs:
               "${EC2_USER}@${EC2_HOST}" "mkdir -p ${APP_DIR} && cat > ${APP_DIR}/.env && chmod 600 ${APP_DIR}/.env" <<< "$ENV_CONTENT"
           echo "✓ .env written with DATABASE_URL + JWT_SECRET_KEY from SSM (compose requirements satisfied)."
 
-      - name: Log the EC2 box into ECR
+      - name: Log into ECR, pull images, and roll the stack
         run: |
-          # The box pulls private images, so it must authenticate to ECR first.
-          # Use the instance's own IAM role (it has ECR read). Fail loudly if
-          # this doesn't work, rather than silently continuing to a failed pull.
+          # CRITICAL: login + pull MUST run in the same sudo context. Docker
+          # credentials are per-user (~/.docker/config.json). If we 'sudo docker
+          # login' (root) but then 'docker compose pull' as ubuntu, the pull has
+          # no creds → "no basic auth credentials". So we do everything as root
+          # in ONE ssh session.
           REGISTRY="${{ needs.resolve.outputs.account_id }}.dkr.ecr.${{ needs.resolve.outputs.region }}.amazonaws.com"
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${EC2_USER}@${EC2_HOST}" "
-            set -e
-            REGION='${{ needs.resolve.outputs.region }}'
-            REGISTRY='$REGISTRY'
-            # Prefer the pre-installed helper; fall back to an inline login.
-            if [ -x /usr/local/bin/ecr-login.sh ]; then
-              sudo AWS_REGION=\$REGION /usr/local/bin/ecr-login.sh
-            else
-              aws ecr get-login-password --region \$REGION | sudo docker login --username AWS --password-stdin \$REGISTRY
-            fi
-            echo '✓ EC2 box authenticated to ECR'
-          "
-
-      - name: Pull images and roll the stack
-        run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${EC2_USER}@${EC2_HOST}" "
             set -e
             cd ${APP_DIR}
             [ -f .env ] || { echo '✗ .env missing (run infra stage first).'; exit 1; }
+
+            REGION='${{ needs.resolve.outputs.region }}'
+            REGISTRY='$REGISTRY'
+
+            # 1. Authenticate to ECR (as root — same context as the pull below).
+            echo '▶ Logging into ECR ...'
+            aws ecr get-login-password --region \$REGION | sudo docker login --username AWS --password-stdin \$REGISTRY
+            echo '✓ authenticated to ECR'
+
+            # 2. Snapshot current images for rollback.
             if grep -q '^BACKEND_IMAGE=' .env 2>/dev/null; then
               { grep '^BACKEND_IMAGE=' .env; grep '^FRONTEND_IMAGE=' .env; } > .env.prev 2>/dev/null || true
             fi
+
+            # 3. Point .env at the freshly built images.
             set_env_var() {
               key=\"\$1\"; val=\"\$2\"
-              if grep -q \"^\${key}=\" .env; then sed -i \"s|^\${key}=.*|\${key}=\${val}|\" .env
-              else printf '%s=%s\n' \"\${key}\" \"\${val}\" >> .env; fi
+              if grep -q \"^\${key}=\" .env; then sudo sed -i \"s|^\${key}=.*|\${key}=\${val}|\" .env
+              else echo \"\${key}=\${val}\" | sudo tee -a .env >/dev/null; fi
             }
             set_env_var BACKEND_IMAGE  '${BACKEND_IMAGE}'
             set_env_var FRONTEND_IMAGE '${FRONTEND_IMAGE}'
-            docker compose -f docker-compose.deploy.yml --env-file .env pull
-            docker compose -f docker-compose.deploy.yml --env-file .env up -d --no-build --remove-orphans
-            docker image prune -f || true
-            docker compose -f docker-compose.deploy.yml --env-file .env ps
+
+            # 4. Pull + roll — all as root so ECR creds are in scope.
+            sudo docker compose -f docker-compose.deploy.yml --env-file .env pull
+            sudo docker compose -f docker-compose.deploy.yml --env-file .env up -d --no-build --remove-orphans
+            sudo docker image prune -f || true
+            sudo docker compose -f docker-compose.deploy.yml --env-file .env ps
           "
       - name: Wait for backend healthy
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${EC2_USER}@${EC2_HOST}" "
             for i in \$(seq 1 24); do
-              s=\$(docker inspect --format='{{.State.Health.Status}}' udumulas_lms_backend 2>/dev/null || echo unknown)
+              s=\$(sudo docker inspect --format='{{.State.Health.Status}}' udumulas_lms_backend 2>/dev/null || echo unknown)
               [ \"\$s\" = healthy ] && { echo \"✓ healthy after \$((i*5))s\"; exit 0; }
               echo \"attempt \$i/24: backend=\$s\"; sleep 5
             done
             echo '✗ backend never healthy'; cd ${APP_DIR}
-            docker compose -f docker-compose.deploy.yml --env-file .env logs --tail=200 backend || true
+            sudo docker compose -f docker-compose.deploy.yml --env-file .env logs --tail=200 backend || true
             exit 1
           "
       - name: External health check
@@ -594,8 +595,8 @@ jobs:
               PREV_F=\$(grep '^FRONTEND_IMAGE=' .env.prev | head -1 | cut -d= -f2-)
               [ -n \"\$PREV_B\" ] && sed -i \"s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=\$PREV_B|\" .env
               [ -n \"\$PREV_F\" ] && sed -i \"s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=\$PREV_F|\" .env
-              docker compose -f docker-compose.deploy.yml --env-file .env pull || true
-              docker compose -f docker-compose.deploy.yml --env-file .env up -d --no-build --remove-orphans || true
+              sudo docker compose -f docker-compose.deploy.yml --env-file .env pull || true
+              sudo docker compose -f docker-compose.deploy.yml --env-file .env up -d --no-build --remove-orphans || true
             fi
           "
           echo "::error::Deploy failed; rolled back."
