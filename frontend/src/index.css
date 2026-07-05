@@ -130,7 +130,7 @@
    Keeps popups from overlapping incorrectly, works on mobile/tablet/desktop,
    and gives every sub-window a consistent lodge-premium look. */
 .modal-backdrop {
-  @apply fixed inset-0 bg-slate-950/70 backdrop-blur-md z-[100] flex items-start sm:items-center justify-center overflow-y-auto overscroll-contain;
+  @apply fixed inset-0 bg-slate-950/70 backdrop-blur-md z-[100] flex items-center justify-center overscroll-contain;
   padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
 }
 /* Nested / confirm dialogs sit above the base modal. They must be rendered
