@@ -173,15 +173,12 @@ def staff_create_booking(body: StaffBookingCreate, request: Request,
 
     today = now_ist()
     prefix = f"UDM-{today.strftime('%Y%m')}-"
-    last = (db.query(Booking).filter(Booking.booking_ref.like(prefix + "%"))
-            .order_by(Booking.booking_id.desc()).first())
-    seq = 1
-    if last:
-        try:
-            seq = int(last.booking_ref.split("-")[-1]) + 1
-        except Exception:
-            seq = (last.booking_id or 0) + 1
-    booking_ref = f"{prefix}{seq:04d}"
+    # Race-free under two desks reserving at the same moment: booking_ref is
+    # UNIQUE, so the old "read last ref, add 1" pattern made one of two
+    # concurrent bookings fail at commit. Advisory lock + bump-past-existing.
+    from ..refseq import acquire_ref_lock, next_unique_ref
+    acquire_ref_lock(db, "booking_ref")
+    booking_ref = next_unique_ref(db, Booking, Booking.booking_ref, prefix)
 
     b = Booking(
         booking_ref=booking_ref,

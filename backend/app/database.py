@@ -30,7 +30,11 @@ if DATABASE_URL.startswith("sqlite"):
         finally:
             cur.close()
 else:
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_size=10, max_overflow=20)
+    # pool_pre_ping revalidates connections before use; pool_recycle proactively
+    # replaces connections older than 30 min so RDS/NAT idle-timeout drops
+    # never surface as a failed request during a quiet afternoon.
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_recycle=1800,
+                           pool_size=10, max_overflow=20)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 

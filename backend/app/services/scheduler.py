@@ -6,6 +6,11 @@ from apscheduler.triggers.cron import CronTrigger
 from datetime import datetime, date, timedelta
 import subprocess, os, logging
 
+# The lodge runs on IST while containers/EC2 run on UTC. Every "daily at X"
+# job must fire at X *IST*, and every business-date computation must use the
+# IST calendar — the DB stores IST-naive datetimes (see app/timezone.py).
+from ..timezone import IST, now_ist, today_ist
+
 logger = logging.getLogger(__name__)
 scheduler = BackgroundScheduler()
 
@@ -24,7 +29,7 @@ def send_booking_arrival_reminders():
                                      get_hotel_phone, build_booking_reminder_sms,
                                      send_sms, send_email)
 
-        target_date = date.today() + timedelta(days=2)
+        target_date = today_ist() + timedelta(days=2)
         bookings = db.query(Booking).filter(
             Booking.status.in_([BookingStatus.confirmed, BookingStatus.pending]),
             Booking.checkin_date == target_date,
@@ -85,7 +90,7 @@ def send_checkout_reminders():
 
         # expected_checkout is a DateTime — match any checkout that lands
         # tomorrow regardless of the time-of-day stored.
-        tomorrow = date.today() + timedelta(days=1)
+        tomorrow = today_ist() + timedelta(days=1)
         tomorrow_start = datetime.combine(tomorrow, datetime.min.time())
         tomorrow_end = datetime.combine(tomorrow, datetime.max.time())
         checkins = db.query(Checkin).filter(
@@ -132,7 +137,9 @@ def send_overdue_alerts():
         from ..models import Checkin, CheckinStatus, Setting
         from .alert_service import get_setting, is_email_enabled, is_sms_enabled, send_email, send_sms
 
-        now = datetime.now()
+        # DB stores IST wall-clock naive datetimes; comparing them against
+        # UTC datetime.now() made overdue detection lag by 5.5 hours.
+        now = now_ist()
         overdue = db.query(Checkin).filter(
             Checkin.status == CheckinStatus.active,
             Checkin.expected_checkout < now,
@@ -181,7 +188,7 @@ def send_daily_summary():
         from sqlalchemy import func, cast
         from sqlalchemy import Date as SqlDate
 
-        today = date.today()
+        today = today_ist()
         yesterday = today - timedelta(days=1)
 
         hotel_name = get_setting(db, "hotel_name", "Udumula's Grand")
@@ -273,7 +280,7 @@ def backup_database():
 
         backup_dir = "./backups"
         os.makedirs(backup_dir, exist_ok=True)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        timestamp = now_ist().strftime("%Y%m%d_%H%M%S")
         db_url = os.getenv("DATABASE_URL", "")
         backup_file = f"{backup_dir}/backup_{timestamp}.sql"
 
@@ -310,8 +317,7 @@ def mark_no_shows():
     db = get_db_session()
     try:
         from ..models import Booking, BookingStatus
-        from datetime import date
-        today = date.today()
+        today = today_ist()
         rows = (db.query(Booking)
                 .filter(Booking.status == BookingStatus.confirmed,
                         Booking.checkin_date < today)
@@ -328,14 +334,18 @@ def mark_no_shows():
 
 
 def start_scheduler():
-    scheduler.add_job(send_booking_arrival_reminders, CronTrigger(hour=10, minute=0), id="booking_arrival_reminder")
-    scheduler.add_job(send_checkout_reminders, CronTrigger(hour=10, minute=5), id="checkout_reminder")
-    scheduler.add_job(send_overdue_alerts, CronTrigger(hour=9, minute=0), id="overdue_alert")
-    scheduler.add_job(send_daily_summary, CronTrigger(hour=9, minute=5), id="daily_summary")
-    scheduler.add_job(retry_failed_alerts, CronTrigger(minute="*/15"), id="retry_alerts")
-    scheduler.add_job(retry_pending_webhooks_job, CronTrigger(minute="*/5"), id="retry_webhooks")
-    scheduler.add_job(mark_no_shows, CronTrigger(hour=23, minute=0), id="mark_no_shows")
-    scheduler.add_job(backup_database, CronTrigger(hour=2, minute=0), id="db_backup")
+    # timezone=IST is essential: without it APScheduler uses the container's
+    # timezone (UTC), so "10 AM" reminders fired at 3:30 PM IST, the 11 PM
+    # no-show sweep ran at 4:30 AM the NEXT day, and the "2 AM" backup ran
+    # at 7:30 AM during morning checkouts.
+    scheduler.add_job(send_booking_arrival_reminders, CronTrigger(hour=10, minute=0, timezone=IST), id="booking_arrival_reminder")
+    scheduler.add_job(send_checkout_reminders, CronTrigger(hour=10, minute=5, timezone=IST), id="checkout_reminder")
+    scheduler.add_job(send_overdue_alerts, CronTrigger(hour=9, minute=0, timezone=IST), id="overdue_alert")
+    scheduler.add_job(send_daily_summary, CronTrigger(hour=9, minute=5, timezone=IST), id="daily_summary")
+    scheduler.add_job(retry_failed_alerts, CronTrigger(minute="*/15", timezone=IST), id="retry_alerts")
+    scheduler.add_job(retry_pending_webhooks_job, CronTrigger(minute="*/5", timezone=IST), id="retry_webhooks")
+    scheduler.add_job(mark_no_shows, CronTrigger(hour=23, minute=0, timezone=IST), id="mark_no_shows")
+    scheduler.add_job(backup_database, CronTrigger(hour=2, minute=0, timezone=IST), id="db_backup")
     scheduler.start()
     logger.info("Scheduler started with all cron jobs (incl. webhook retry + no-show)")
 

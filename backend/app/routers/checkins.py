@@ -798,10 +798,14 @@ def process_checkout(checkin_id: int, body: CheckoutRequest,
     if total_amount < 0:
         total_amount = 0
 
-    # Generate invoice number
+    # Generate invoice number — race-free under concurrent checkouts.
+    # The old `db.query(Invoice).count() + 1` gave two simultaneous checkouts
+    # the same number; invoice_number is UNIQUE, so one desk's checkout
+    # failed with a 500. Serialize via advisory lock + per-day sequence.
+    from ..refseq import acquire_ref_lock, next_unique_ref
     date_str = checkout_time.strftime("%Y%m%d")
-    invoice_count = db.query(Invoice).count() + 1
-    invoice_number = f"INV-{date_str}-{invoice_count:04d}"
+    acquire_ref_lock(db, "invoice_number")
+    invoice_number = next_unique_ref(db, Invoice, Invoice.invoice_number, f"INV-{date_str}-")
 
     # Create invoice
     invoice = Invoice(

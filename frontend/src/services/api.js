@@ -26,11 +26,34 @@ async function request(method, path, body, opts = {}) {
   const isForm = body instanceof FormData;
   if (body && !isForm) headers["Content-Type"] = "application/json";
 
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    body: isForm ? body : body ? JSON.stringify(body) : undefined,
-  });
+  // Timeout: without one, a hung backend or a dropped lodge Wi-Fi packet
+  // leaves the UI spinning forever with no error (the axios client already
+  // had a 30s timeout; this fetch client had none). Blob downloads (reports,
+  // ID images) get longer.
+  const timeoutMs = opts.timeoutMs ?? (opts.blob ? 120_000 : 30_000);
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  let res;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body: isForm ? body : body ? JSON.stringify(body) : undefined,
+      signal: controller?.signal,
+    });
+  } catch (e) {
+    if (e?.name === "AbortError") {
+      const err = new Error("Request timed out. Please check the connection and try again.");
+      err.status = 0;
+      throw err;
+    }
+    const err = new Error("Network error. Please check the connection and try again.");
+    err.status = 0;
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   if (res.status === 401) {
     localStorage.removeItem("lms_token");
@@ -62,11 +85,31 @@ async function request(method, path, body, opts = {}) {
 
 export async function openProtectedFile(filePath) {
   if (!filePath) return;
-  const safePath = String(filePath).replace(/^\/+/, "");
-  const blob = await api.getBlob(`/files/${encodeURIComponent(safePath).replace(/%2F/g, "/")}`);
-  const url = window.URL.createObjectURL(blob);
-  window.open(url, "_blank", "noopener,noreferrer");
-  setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
+  // Safari (iPad/iPhone/Mac) blocks window.open() that happens AFTER an
+  // await — the call is no longer inside the user gesture. Open the window
+  // synchronously first, then point it at the blob once it arrives.
+  const win = window.open("", "_blank", "noopener");
+  try {
+    const safePath = String(filePath).replace(/^\/+/, "");
+    const blob = await api.getBlob(`/files/${encodeURIComponent(safePath).replace(/%2F/g, "/")}`);
+    const url = window.URL.createObjectURL(blob);
+    if (win && !win.closed) {
+      win.location = url;
+    } else {
+      // Popup still blocked — fall back to a same-gesture-less anchor click.
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
+  } catch (e) {
+    if (win && !win.closed) win.close();
+    throw e;
+  }
 }
 
 export const api = {
