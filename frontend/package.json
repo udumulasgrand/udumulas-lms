@@ -3,6 +3,16 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "browserslist": [
+    "defaults",
+    "chrome >= 79",
+    "edge >= 79",
+    "firefox >= 72",
+    "safari >= 13",
+    "ios_saf >= 13",
+    "samsung >= 12",
+    "not dead"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vite build",

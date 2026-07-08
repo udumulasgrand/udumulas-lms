@@ -78,18 +78,59 @@ function SignaturePad({ value, onChange, error }) {
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const rect = canvas.getBoundingClientRect()
-    const ratio = window.devicePixelRatio || 1
-    canvas.width = Math.max(1, Math.floor(rect.width * ratio))
-    canvas.height = Math.max(1, Math.floor(rect.height * ratio))
-    const ctx = canvas.getContext('2d')
-    ctx.scale(ratio, ratio)
-    ctx.lineWidth = 2.2
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    ctx.strokeStyle = '#111827'
-    ctx.fillStyle = '#fff'
-    ctx.fillRect(0, 0, rect.width, rect.height)
+
+    const setup = (preserve = false) => {
+      const rect = canvas.getBoundingClientRect()
+      if (rect.width < 2) return // hidden / not laid out yet
+      const ratio = window.devicePixelRatio || 1
+      // Preserve any existing signature across a resize (tablet rotation,
+      // on-screen keyboard opening/closing) so guests don't lose their
+      // signature and stroke coordinates stay aligned with the finger.
+      const prev = preserve && canvas.width > 1 ? canvas.toDataURL('image/png') : null
+      canvas.width = Math.max(1, Math.floor(rect.width * ratio))
+      canvas.height = Math.max(1, Math.floor(rect.height * ratio))
+      const ctx = canvas.getContext('2d')
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+      ctx.lineWidth = 2.2
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.strokeStyle = '#111827'
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, rect.width, rect.height)
+      if (prev) {
+        const img = new Image()
+        img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height)
+        img.src = prev
+      }
+    }
+
+    // Initial sizing: wait for the modal pop-in animation (scale transform)
+    // to finish, otherwise getBoundingClientRect() returns a scaled rect and
+    // strokes land offset from the finger/stylus.
+    const t = setTimeout(() => setup(false), 250)
+
+    let lastW = 0
+    const onResize = () => {
+      const w = canvas.getBoundingClientRect().width
+      if (Math.abs(w - lastW) > 1) {
+        lastW = w
+        setup(true)
+      }
+    }
+    // ResizeObserver where available (all modern browsers); fall back to the
+    // window resize event on older engines.
+    let ro = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onResize)
+      ro.observe(canvas)
+    } else {
+      window.addEventListener('resize', onResize)
+    }
+    return () => {
+      clearTimeout(t)
+      if (ro) ro.disconnect()
+      else window.removeEventListener('resize', onResize)
+    }
   }, [])
 
   const point = (e) => {
@@ -1166,7 +1207,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
         A parent with backdrop-filter becomes the containing block for
         position:fixed children, which would offset this dialog and cause
         it to overlap the form. Keeping it a sibling of the main backdrop
-        makes its `fixed inset-0` resolve against the viewport correctly. */}
+        makes its fixed full-viewport inset resolve correctly. */}
     {showCloseConfirm && (
       <div className="modal-backdrop modal-backdrop-confirm"
         onClick={(e) => e.target === e.currentTarget && setShowCloseConfirm(false)}>

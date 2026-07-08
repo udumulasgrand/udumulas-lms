@@ -20,6 +20,16 @@ export default defineConfig({
     },
   },
   build: {
+    // Broad-compatibility targets: transpile modern syntax (optional
+    // chaining, nullish coalescing, logical assignment, class fields…) down
+    // to what 2019-era tablet browsers understand. Without an explicit
+    // target, Vite ships near-latest syntax that older iPad Safari /
+    // Android WebView / Samsung Internet cannot parse — the whole bundle
+    // fails with a SyntaxError and the app renders a blank page.
+    target: ['es2019', 'chrome79', 'firefox72', 'safari13', 'edge79'],
+    // Keep emitted CSS parseable by older Safari (e.g. don't rely on
+    // unsupported color/function syntax during minification).
+    cssTarget: ['chrome79', 'safari13'],
     // esbuild minifier is dramatically faster and lighter on RAM than terser.
     minify: 'esbuild',
     sourcemap: false,

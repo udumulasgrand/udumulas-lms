@@ -14,7 +14,18 @@
     overflow-x: hidden;
   }
   #root {
+    /* 100vh fallback FIRST: older tablet/mobile browsers (Safari < 15.4,
+       Chrome/WebView < 108, Samsung Internet < 21) do not understand `dvh`
+       and silently drop the declaration. Without this fallback those
+       browsers had NO height constraint at all. */
+    min-height: 100vh;
     min-height: 100dvh;
+  }
+  /* Kill the legacy 300ms tap delay / accidental double-tap zoom on touch
+     devices so buttons respond to the first tap. */
+  button, [role="button"], a, label, input, select, textarea {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
   img, video, canvas, svg {
     max-width: 100%;
@@ -132,6 +143,13 @@
 .modal-backdrop {
   @apply fixed inset-0 bg-slate-950/70 backdrop-blur-md z-[100] flex items-center justify-center overscroll-contain;
   padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  /* Safety net: if the box ever grows taller than the viewport (e.g. a
+     browser that ignores the dvh/vh max-height, or the on-screen keyboard
+     eating half the screen), the backdrop itself scrolls so the submit
+     button is ALWAYS reachable. `margin: auto` on .modal-box (below) makes
+     both the top and bottom of an over-tall box reachable when scrolling. */
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 /* Nested / confirm dialogs sit above the base modal. They must be rendered
    as SIBLINGS of the base .modal-backdrop (not inside it): a parent with
@@ -148,7 +166,17 @@
 .modal-box {
   @apply bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full overflow-hidden flex flex-col border border-white/60 animate-modal-pop min-w-0;
   width: min(100%, calc(100vw - 1.5rem));
+  /* vh fallback FIRST for browsers without dvh support (older iPad Safari,
+     older Android WebView / Samsung Internet). Without it the whole
+     max-height declaration was dropped on those browsers, the box grew past
+     the viewport, and — because the flex-centered backdrop clipped BOTH ends
+     of an over-tall child — the footer with the submit button became
+     unreachable. This was the "cannot submit records on tablet" bug. */
+  max-height: calc(100vh - 1.5rem);
   max-height: calc(100dvh - 1.5rem);
+  /* In a scrollable flex backdrop, auto margins keep the box centered when it
+     fits AND keep both ends reachable when it doesn't. */
+  margin: auto;
   box-shadow: 0 28px 90px rgba(2, 6, 23, 0.34), 0 10px 30px rgba(201, 168, 76, 0.10);
 }
 .modal-box-sm { max-width: min(100%, 24rem); }
@@ -160,7 +188,7 @@
 /* min-height:0 is REQUIRED for a flex child to be allowed to shrink below its
    content size and therefore scroll. Without it, a tall modal body pushes the
    box past the viewport and content overlaps instead of scrolling. */
-.modal-body { @apply flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-7 sm:py-6 min-w-0; min-height: 0; }
+.modal-body { @apply flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-7 sm:py-6 min-w-0; min-height: 0; -webkit-overflow-scrolling: touch; }
 .modal-footer { @apply shrink-0 px-4 py-4 sm:px-7 bg-white/95 backdrop-blur border-t border-slate-100 flex flex-col sm:flex-row gap-3; }
 .modal-footer > button, .modal-footer > a { @apply w-full sm:w-auto justify-center; }
 .modal-close-btn { @apply inline-flex items-center justify-center rounded-full p-2 transition-colors hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-gold/70 shrink-0; }
@@ -175,6 +203,7 @@
   .modal-backdrop { align-items: flex-start; padding: 0.5rem; }
   .modal-box {
     width: calc(100vw - 1rem);
+    max-height: calc(100vh - 1rem); /* fallback for browsers without dvh */
     max-height: calc(100dvh - 1rem);
     border-radius: 1rem;
   }
@@ -187,6 +216,44 @@
   .input-field, .inp { min-width: 0; }
   .data-table th, .data-table td { padding-left: 0.75rem; padding-right: 0.75rem; }
 }
+/* ────────────────────────────────────────────────────────────────
+   Touch-device (tablet / phone) compatibility
+   ──────────────────────────────────────────────────────────────── */
+@media (hover: none), (pointer: coarse) {
+  /* Action buttons that are revealed on hover (e.g. Alerts row actions,
+     Agent chat delete) are INVISIBLE on touch screens — there is no hover.
+     Force them visible so tablet users can tap them. */
+  .opacity-0.group-hover\:opacity-100 { opacity: 1; }
+  .opacity-50.hover\:opacity-100 { opacity: 1; }
+
+  /* iOS Safari auto-zooms the whole page when a focused input has a font
+     size below 16px. That zoom shoves the modal footer / submit button out
+     of view and users end up "stuck". 16px inputs on touch prevent it. */
+  .input-field, .inp,
+  input[type="text"], input[type="tel"], input[type="email"],
+  input[type="number"], input[type="password"], input[type="search"],
+  input[type="date"], input[type="datetime-local"], input[type="time"],
+  select, textarea {
+    font-size: 16px;
+  }
+
+  /* Hover-lift animations make cards jump under the finger on touch. */
+  .lux-hover:hover { transform: none; }
+}
+
+/* App shell height with graceful degradation: 100vh applies where dvh is
+   unsupported; dvh (declared last, and via the h-[100dvh] utility) wins on
+   modern browsers and tracks the collapsing mobile URL bar. */
+.app-shell-h {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* Thin scrollbar used by several scroll panels (was referenced but undefined) */
+.custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #C9A84C; border-radius: 3px; }
+.custom-scrollbar { scrollbar-width: thin; }
+
 /* Print styles */
 @media print {
   .no-print { display: none !important; }

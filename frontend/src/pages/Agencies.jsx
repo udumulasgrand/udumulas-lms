@@ -3,6 +3,7 @@ import { Plus, RefreshCw, Eye, EyeOff, Copy, Shield, AlertTriangle, X,
          CheckCircle, XCircle, Webhook, Key, Activity } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { agenciesAPI } from '../services/api'
+import { copyText } from '../utils/clipboard'
 import { useAuth } from '../context/AuthContext'
 
 const STATUS_COLORS = {
@@ -120,7 +121,7 @@ export default function Agencies() {
                   <Key size={12} className="text-gray-400" />
                   <code className="text-[11px] truncate flex-1">{a.api_key}</code>
                   <button title="Copy api_key"
-                          onClick={() => { navigator.clipboard.writeText(a.api_key); toast.info('API key copied') }}
+                          onClick={async () => { (await copyText(a.api_key)) ? toast.info('API key copied') : toast.error('Copy failed — long-press the key to copy manually') }}
                           className="text-gray-400 hover:text-navy"><Copy size={12} /></button>
                 </div>
                 <div className="flex items-center gap-2">
@@ -288,9 +289,10 @@ function CreateModal({ onSubmit, onClose }) {
 /* ════════════════════════════════════════════════════════════════════ */
 function CredentialsModal({ data, onClose }) {
   const [revealed, setRevealed] = useState(true)
-  const copy = (text, label) => {
-    navigator.clipboard.writeText(text)
-    toast.info(`${label} copied to clipboard`)
+  const copy = async (text, label) => {
+    const ok = await copyText(text)
+    if (ok) toast.info(`${label} copied to clipboard`)
+    else toast.error('Copy failed — long-press the value to copy manually')
   }
   return (
     <div className="modal-backdrop">

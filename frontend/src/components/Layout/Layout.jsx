@@ -120,7 +120,7 @@ export default function Layout() {
   }
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden premium-app-bg min-w-0">
+    <div className="app-shell-h flex h-[100dvh] overflow-hidden premium-app-bg min-w-0">
       {sidebarOpen && !isDesktop && (
         <div
           className="fixed inset-0 bg-slate-950/60 backdrop-blur-md z-40 lg:hidden animate-fade-in"
