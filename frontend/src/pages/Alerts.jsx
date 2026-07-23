@@ -96,12 +96,12 @@ export default function Alerts() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-playfair text-2xl font-bold text-navy">Alert Center</h1>
           <p className="text-sm text-gray-500 mt-0.5">Monitor and manage all notifications</p>
         </div>
-        <div className="responsive-actions">
+        <div className="responsive-actions w-full sm:w-auto">
           <button
             onClick={handleRetryAll}
             className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors"
@@ -131,8 +131,8 @@ export default function Alerts() {
 
       {/* Filters */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
-        <div className="flex flex-wrap gap-3">
-          <div className="relative flex-1 min-w-48">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(16rem,1fr)_auto_auto_auto] gap-3">
+          <div className="relative min-w-0 sm:col-span-2 xl:col-span-1">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
@@ -145,7 +145,7 @@ export default function Alerts() {
           <select
             value={typeFilter}
             onChange={e => { setTypeFilter(e.target.value); setPage(1); }}
-            className="px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white"
+            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white"
           >
             {EVENT_TYPES.map(t => (
               <option key={t.value} value={t.value}>{t.label}</option>
@@ -154,7 +154,7 @@ export default function Alerts() {
           <select
             value={statusFilter}
             onChange={e => { setStatusFilter(e.target.value); setPage(1); }}
-            className="px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white"
+            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:border-gold bg-white"
           >
             <option value="">All Status</option>
             <option value="sent">Delivered</option>
@@ -164,7 +164,7 @@ export default function Alerts() {
           </select>
           <button
             onClick={fetchAlerts}
-            className="px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors"
+            className="w-full lg:w-11 px-3 py-2 text-sm border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors flex items-center justify-center"
           >
             <RefreshCw size={14} />
           </button>
@@ -173,7 +173,52 @@ export default function Alerts() {
 
       {/* Alert Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="xl:hidden divide-y divide-gray-100">
+          {loading ? (
+            Array(4).fill(0).map((_, i) => (
+              <div key={i} className="p-4 animate-pulse space-y-3">
+                <div className="h-4 w-1/3 bg-gray-100 rounded" />
+                <div className="h-3 w-2/3 bg-gray-50 rounded" />
+              </div>
+            ))
+          ) : alerts.length === 0 ? (
+            <div className="p-10 text-center text-gray-400">
+              <Bell size={32} className="mx-auto mb-2 opacity-40" />
+              <p className="text-sm">No alerts found</p>
+            </div>
+          ) : alerts.map(alert => (
+            <article key={alert.alert_id} className="p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold uppercase tracking-wide text-gray-500 safe-wrap">
+                    {alert.event_type?.replace(/_/g, ' ') || 'Alert'}
+                  </p>
+                  <p className="text-sm font-semibold text-gray-900 safe-wrap mt-0.5">{alert.recipient || '—'}</p>
+                </div>
+                <AlertStatusBadge status={alert.status} error={null} />
+              </div>
+              <p className="text-sm text-gray-600 safe-wrap">{alert.message_content || '—'}</p>
+              {alert.error_message && (
+                <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2 safe-wrap">{alert.error_message}</p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ChannelBadge channel={alert.alert_type} />
+                  <span className="text-xs text-gray-400">
+                    {new Date(alert.created_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+                {alert.status === 'failed' && isAdmin && (
+                  <button onClick={() => handleRetry(alert.alert_id)} className="inline-flex items-center gap-1 text-xs px-3 py-2 bg-blue-50 text-blue-600 rounded-lg">
+                    <RefreshCw size={12} /> Retry
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+
+        <div className="hidden xl:block overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">

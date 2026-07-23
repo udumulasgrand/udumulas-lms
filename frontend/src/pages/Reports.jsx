@@ -237,7 +237,7 @@ export default function Reports() {
               <h3 className="font-semibold text-navy flex items-center gap-2"><CreditCard size={16} /> Payment Collection Analytics</h3>
               <p className="text-xs text-gray-500 mt-0.5">Detailed collection split by Cash, PhonePe, GPay, Paytm, UPI, Card, and Bank Transfer</p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div className="grid grid-cols-1 xs:grid-cols-2 xl:grid-cols-4 gap-2 text-xs">
               <MiniMetric label="Collected" value={formatCurrency(paymentAnalytics?.summary?.total_collected || 0)} />
               <MiniMetric label="Bills" value={paymentAnalytics?.summary?.total_bills || 0} />
               <MiniMetric label="Digital" value={formatCurrency(paymentAnalytics?.summary?.digital_total || 0)} />
@@ -334,7 +334,7 @@ export default function Reports() {
               Score {operations?.operational_kpis?.compliance_score ?? '—'}%
             </span>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 xs:grid-cols-2 xl:grid-cols-4 gap-3">
             {[
               ['Due Today', operations?.operational_kpis?.due_today, 'Checkout attention'],
               ['Overdue', operations?.operational_kpis?.overdue, 'Call guest/staff'],
@@ -395,7 +395,7 @@ export default function Reports() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 xs:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <KPICard
           label="Total Revenue"
           value={summary ? formatCurrency(summary.total_revenue || 0) : "—"}

@@ -9,6 +9,9 @@ import { formatDateTime, formatDate } from "../utils/datetime";
 import AddCustomerModal from "../components/customers/AddCustomerModal";
 import GuestSearchInput from "../components/GuestSearchInput";
 
+const CUSTOMER_SPLIT_MEDIA = '(min-width: 1280px) and (hover: hover) and (pointer: fine)';
+const customerSplitMatches = () => typeof window !== 'undefined' && window.matchMedia(CUSTOMER_SPLIT_MEDIA).matches;
+
 export default function Customers() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -38,12 +41,18 @@ export default function Customers() {
     deposit_refunded: 0
   });
   const pageSize = 20;
-  const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 1024);
+  const [isDesktop, setIsDesktop] = useState(customerSplitMatches);
 
   useEffect(() => {
-    const handleResize = () => setIsDesktop(window.innerWidth >= 1024);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    const media = window.matchMedia(CUSTOMER_SPLIT_MEDIA);
+    const handleChange = event => setIsDesktop(event.matches);
+    handleChange(media);
+    if (media.addEventListener) media.addEventListener('change', handleChange);
+    else media.addListener(handleChange);
+    return () => {
+      if (media.removeEventListener) media.removeEventListener('change', handleChange);
+      else media.removeListener(handleChange);
+    };
   }, []);
 
   const fetchCustomers = useCallback(async () => {
@@ -125,9 +134,9 @@ export default function Customers() {
   const totalPages = Math.ceil(total / pageSize);
 
   return (
-    <div className="flex flex-col lg:flex-row h-full gap-4" style={{ height: "calc(100vh - 80px)" }}>
+    <div className={`customer-workspace flex ${isDesktop ? 'flex-row' : 'flex-col'} h-full min-h-0 gap-4`}>
       {/* Left Panel */}
-      <div className={`${selected && !isDesktop ? 'hidden' : 'flex'} w-full lg:w-96 flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex-shrink-0`}>
+      <div className={`${selected && !isDesktop ? 'hidden' : 'flex'} ${isDesktop ? 'w-96 flex-shrink-0' : 'w-full flex-1'} min-h-0 flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden`}>
         {/* Search & Filter */}
         <div className="p-4 border-b border-gray-100 space-y-3">
           <div className="flex items-center justify-between mb-1">

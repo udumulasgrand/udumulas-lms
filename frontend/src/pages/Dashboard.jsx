@@ -142,9 +142,9 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto p-0 sm:p-2 lg:p-4 min-h-screen min-w-0">
+    <div className="space-y-5 sm:space-y-6 xl:space-y-8 max-w-7xl mx-auto p-0 sm:p-1 xl:p-3 min-h-0 min-w-0">
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-navy p-8 rounded-3xl shadow-lg gold-sheen animate-fade-up">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-navy p-4 sm:p-6 xl:p-8 rounded-3xl shadow-lg gold-sheen animate-fade-up">
         <div>
           <h1 className="text-4xl font-bold text-gold font-display tracking-tight">{settings.hotel_name}</h1>
           <p className="text-white/60 text-sm mt-1 font-medium uppercase tracking-wider">Owner command center · India IST operations</p>
@@ -153,7 +153,7 @@ export default function Dashboard() {
       </div>
 
       {/* Owner pulse: the first things a lodge owner wants to know */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 animate-fade-up">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 animate-fade-up">
         <div className="premium-card lux-hover p-5 lg:col-span-2 border-l-4 border-l-gold">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -212,7 +212,7 @@ export default function Dashboard() {
       </div>
 
       {/* Quick Search with Autocomplete */}
-      <div className="premium-card lux-hover p-6">
+      <div className="premium-card lux-hover p-4 sm:p-6">
         <div className="max-w-2xl mx-auto flex flex-col xs:flex-row gap-3 xs:items-center">
           <GuestSearchInput
             value={searchTerm}
@@ -235,7 +235,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <button 
           onClick={() => navigate('/checkins')}
-          className="p-8 premium-card lux-hover hover:border-amber-500/50 transition-all flex items-center justify-between group gold-sheen"
+          className="p-4 sm:p-6 xl:p-8 premium-card lux-hover hover:border-amber-500/50 transition-all flex items-center justify-between group gold-sheen"
         >
           <div className="flex items-center gap-5">
             <div className="w-14 h-14 bg-slate-900 text-white rounded-xl flex items-center justify-center group-hover:bg-amber-600 transition-colors shadow-sm">
@@ -251,7 +251,7 @@ export default function Dashboard() {
         
         <button 
           onClick={() => navigate('/rooms?filter=available')}
-          className="p-8 premium-card lux-hover hover:border-amber-500/50 transition-all flex items-center justify-between group gold-sheen"
+          className="p-4 sm:p-6 xl:p-8 premium-card lux-hover hover:border-amber-500/50 transition-all flex items-center justify-between group gold-sheen"
         >
           <div className="flex items-center gap-5">
             <div className="w-14 h-14 bg-white border-2 border-slate-900 text-slate-900 rounded-xl flex items-center justify-center group-hover:border-amber-600 group-hover:text-amber-600 transition-colors shadow-sm">
@@ -267,8 +267,8 @@ export default function Dashboard() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/rooms?filter=available')}>
+      <div className="grid grid-cols-1 xs:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-6">
+        <div className="bg-white p-4 sm:p-5 xl:p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/rooms?filter=available')}>
           <div className="absolute top-0 left-0 w-1 h-full bg-slate-900 group-hover:bg-amber-500 transition-colors"></div>
           <div className="flex justify-between items-center mb-4">
             <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Available Rooms</span>
@@ -277,7 +277,7 @@ export default function Dashboard() {
           <p className="text-4xl font-bold text-slate-900 font-display">{kpis.available_rooms ?? 0}</p>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/rooms?filter=occupied')}>
+        <div className="bg-white p-4 sm:p-5 xl:p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/rooms?filter=occupied')}>
           <div className="absolute top-0 left-0 w-1 h-full bg-slate-900 group-hover:bg-amber-500 transition-colors"></div>
           <div className="flex justify-between items-center mb-4">
             <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Occupied Rooms</span>
@@ -286,7 +286,7 @@ export default function Dashboard() {
           <p className="text-4xl font-bold text-slate-900 font-display">{kpis.occupied_rooms ?? 0}</p>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/checkins?status=overdue')}>
+        <div className="bg-white p-4 sm:p-5 xl:p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow relative overflow-hidden group" onClick={() => navigate('/checkins?status=overdue')}>
           <div className="absolute top-0 left-0 w-1 h-full bg-slate-900 group-hover:bg-amber-500 transition-colors"></div>
           <div className="flex justify-between items-center mb-4">
             <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Overdue Guests</span>
@@ -295,7 +295,7 @@ export default function Dashboard() {
           <p className="text-4xl font-bold text-slate-900 font-display">{kpis.overdue_count ?? 0}</p>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col relative overflow-hidden">
+        <div className="bg-white p-4 sm:p-5 xl:p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col relative overflow-hidden">
           <div className="absolute top-0 left-0 w-1 h-full bg-amber-500"></div>
           <div className="flex justify-between items-center mb-4">
             <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">Today's Revenue</span>
@@ -351,7 +351,7 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Room Breakdown with Progress Bars */}
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+        <div className="bg-white p-4 sm:p-6 xl:p-8 rounded-2xl shadow-sm border border-slate-100">
           <div className="flex justify-between items-center mb-6">
             <h3 className="font-bold text-slate-900 text-xl font-display">Room Breakdown</h3>
             <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">By Category</span>
@@ -387,7 +387,7 @@ export default function Dashboard() {
         </div>
 
         {/* Today's Check-outs */}
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+        <div className="bg-white p-4 sm:p-6 xl:p-8 rounded-2xl shadow-sm border border-slate-100">
           <div className="flex justify-between items-center mb-6">
             <h3 className="font-bold text-slate-900 text-xl font-display">Today's Departures</h3>
             <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{dueCheckouts.length} Scheduled</span>
@@ -428,7 +428,7 @@ export default function Dashboard() {
       </div>
 
       {/* Advance Bookings — Date-wise */}
-      <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+      <div className="bg-white p-4 sm:p-6 xl:p-8 rounded-2xl shadow-sm border border-slate-100">
         <div className="flex justify-between items-center mb-6">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-slate-900 text-white rounded-lg flex items-center justify-center">
@@ -495,7 +495,7 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Shift Notes */}
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+        <div className="bg-white p-4 sm:p-6 xl:p-8 rounded-2xl shadow-sm border border-slate-100">
           <div className="flex justify-between items-center mb-6">
             <h3 className="font-bold text-slate-900 text-xl font-display">Concierge Notes</h3>
             <button 
@@ -514,7 +514,7 @@ export default function Dashboard() {
         </div>
 
         {/* Recent Activity */}
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+        <div className="bg-white p-4 sm:p-6 xl:p-8 rounded-2xl shadow-sm border border-slate-100">
           <div className="flex justify-between items-center mb-6">
             <h3 className="font-bold text-slate-900 text-xl font-display">Audit Log</h3>
             <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Recent Activity</span>

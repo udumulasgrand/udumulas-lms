@@ -111,7 +111,63 @@ export default function Users() {
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto -mx-6 px-6">
+        <div className="xl:hidden divide-y divide-gray-100">
+          {loading ? (
+            Array(4).fill(0).map((_, i) => (
+              <div key={i} className="p-4 animate-pulse space-y-3">
+                <div className="h-4 w-1/2 bg-gray-100 rounded" />
+                <div className="h-3 w-3/4 bg-gray-50 rounded" />
+              </div>
+            ))
+          ) : users.length === 0 ? (
+            <div className="p-10 text-center text-gray-400 text-sm">No users found</div>
+          ) : users.map(u => (
+            <article key={u.user_id} className="p-4 space-y-3">
+              <div className="flex items-start gap-3">
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0 ${u.role === 'admin' ? 'bg-gold' : 'bg-navy'}`}>
+                  {u.full_name?.[0] || u.username[0].toUpperCase()}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-gray-900 safe-wrap">{u.full_name || u.username}</p>
+                    <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${u.role === 'admin' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>{u.role}</span>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${u.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                      {u.is_active ? <CheckCircle size={10} /> : <Ban size={10} />}{u.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-400">@{u.username}</p>
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                    {u.phone && <span className="inline-flex items-center gap-1"><Phone size={10} />{u.phone}</span>}
+                    {u.email && <span className="inline-flex items-center gap-1 safe-wrap"><Mail size={10} />{u.email}</span>}
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 xs:grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-gray-50 px-3 py-2">
+                  <p className="text-gray-400">Two-factor</p>
+                  <p className="font-semibold text-gray-700">{OTP_LABEL[u.otp_mode || 'none']}</p>
+                </div>
+                <div className="rounded-lg bg-gray-50 px-3 py-2">
+                  <p className="text-gray-400">Access</p>
+                  <p className="font-semibold text-gray-700">{u.role === 'admin' ? 'All modules' : `${u.permissions?.length || 0} permissions`}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {u.role !== 'admin' && (
+                  <button onClick={() => setPermUser(u)} className="px-3 py-2 rounded-lg text-xs font-semibold bg-navy/5 text-navy">Permissions</button>
+                )}
+                <button onClick={() => setPinUser(u)} className="px-3 py-2 rounded-lg text-xs font-semibold bg-violet-50 text-violet-700">2FA / PIN</button>
+                <button onClick={() => setResetUser(u)} className="px-3 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700">Password</button>
+                <button onClick={() => handleToggleStatus(u)} disabled={u.user_id === currentUser.user_id}
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold disabled:opacity-30 ${u.is_active ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-600'}`}>
+                  {u.is_active ? 'Deactivate' : 'Activate'}
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+
+        <div className="hidden xl:block overflow-x-auto">
           <table className="w-full min-w-[820px]">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">
@@ -284,7 +340,7 @@ function AddUserModal({ onClose, onSuccess }) {
 
   return (
     <Modal title="Add New Staff Member" onClose={onClose} wide>
-      <div className="p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Username"><input required className="inp" value={form.username} onChange={e => setForm({ ...form, username: e.target.value.toLowerCase() })} /></Field>
           <Field label="Password"><input required type="password" className="inp" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></Field>
@@ -358,7 +414,7 @@ function PermissionsModal({ user, onClose, onSuccess }) {
   };
   return (
     <Modal title={`Permissions — ${user.full_name || user.username}`} onClose={onClose} wide>
-      <div className="p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         <div className="flex items-center justify-between">
           <p className="text-xs text-gray-500">{perms.length} permission{perms.length === 1 ? '' : 's'} selected</p>
           <div className="responsive-actions">
@@ -398,7 +454,7 @@ function TwoFactorModal({ user, onClose, onSuccess }) {
   };
   return (
     <Modal title={`Two-Factor — ${user.full_name || user.username}`} onClose={onClose}>
-      <div className="p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         <div className="space-y-2">
           {[
             { v: "none", t: "Password only", d: "No second factor.", icon: Lock },
@@ -448,7 +504,7 @@ function ResetPasswordModal({ user, onClose, onSuccess }) {
   };
   return (
     <Modal title={`Reset Password — ${user.full_name || user.username}`} onClose={onClose}>
-      <div className="p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         <Field label="New Password">
           <input type="text" className="inp" value={pw} onChange={e => setPw(e.target.value)} placeholder="At least 8 characters" autoFocus />
         </Field>

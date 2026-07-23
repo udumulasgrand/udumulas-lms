@@ -257,7 +257,7 @@ export default function Checkins() {
       {/* Table / Card View */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         {/* Mobile View */}
-        <div className="md:hidden divide-y divide-gray-100">
+        <div className="xl:hidden divide-y divide-gray-100">
           {loading ? Array(3).fill(0).map((_, i) => <div key={i} className="p-4 animate-pulse space-y-3"><div className="h-4 bg-gray-100 w-1/3" /><div className="h-3 bg-gray-50 w-1/2" /></div>)
             : checkins.length === 0 ? <div className="p-8 text-center text-gray-400"><AlertCircle size={32} className="mx-auto mb-2 opacity-40" /><p className="text-sm">No check-ins found</p></div>
             : checkins.map(c => {
@@ -278,7 +278,7 @@ export default function Checkins() {
                     <div><p className="text-gray-400">In</p><p className="font-medium">{formatDateTime(c.checkin_datetime)}</p></div>
                     <div><p className="text-gray-400">Tariff</p><p className="font-medium">₹{c.tariff_per_night?.toLocaleString("en-IN")}</p></div>
                     {c.expected_checkout && (
-                      <div className="col-span-2"><p className="text-gray-400">Expected Out</p><p className="font-medium">{formatDateTime(c.expected_checkout)}</p></div>
+                      <div className="xs:col-span-2"><p className="text-gray-400">Expected Out</p><p className="font-medium">{formatDateTime(c.expected_checkout)}</p></div>
                     )}
                   </div>
                   <div className="flex items-center justify-between pt-1">
@@ -296,7 +296,7 @@ export default function Checkins() {
         </div>
 
         {/* Desktop View */}
-        <div className="hidden md:block overflow-x-auto">
+        <div className="hidden xl:block overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">
@@ -469,7 +469,7 @@ function CheckinDetailModal({ checkin, onClose }) {
             <Info label="Late Checkout Fee" value={`₹${Number(checkin.late_checkout_fee).toLocaleString("en-IN")}`} />
           )}
           {checkin.late_checkout_notes && (
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <p className="text-[10px] text-gray-400 uppercase font-bold">Late Checkout Notes</p>
               <p className="text-sm font-medium text-gray-800 whitespace-pre-line">{checkin.late_checkout_notes}</p>
             </div>

@@ -195,7 +195,7 @@ export default function Settings() {
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
               {/* Hotel Info */}
               {activeGroup === "hotel" && (
-                <div className="p-6 space-y-6">
+                <div className="p-4 sm:p-6 space-y-6">
                   <SectionHeader title="Hotel Information" desc="Branding details shown throughout the system" />
 
                   {/* Logo Upload */}
@@ -241,7 +241,7 @@ export default function Settings() {
 
               {/* Tariff & GST */}
               {activeGroup === "tariff" && (
-                <div className="p-6 space-y-6">
+                <div className="p-4 sm:p-6 space-y-6">
                   <SectionHeader title="Tariff & GST Configuration" desc="Room pricing and tax settings" />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <SettingInput label="Deluxe AC Rate (₹/night)" type="number" value={s("tariff_deluxe_ac")} onChange={v => updateSetting("tariff_deluxe_ac", v)} disabled={!isAdmin} />
@@ -290,7 +290,7 @@ export default function Settings() {
 
               {/* Alerts */}
               {activeGroup === "alerts" && (
-                <div className="p-6 space-y-6">
+                <div className="p-4 sm:p-6 space-y-6">
                   <SectionHeader title="Alerts & Notifications" desc="Configure SMS and Email notification channels" />
 
                   {/* SMS Config */}
@@ -304,7 +304,7 @@ export default function Settings() {
                     </div>
                     {bool("sms_enabled") && (
                       <div className="pl-4 border-l-2 border-blue-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="col-span-2">
+                        <div className="sm:col-span-2">
                           <label className="block text-xs font-medium text-gray-600 mb-1">SMS Provider</label>
                           <select
                             value={s("sms_provider") || "twilio"}
@@ -334,7 +334,7 @@ export default function Settings() {
                             "Test SMS" button — without it the test fails with
                             "No admin_phone configured". */}
                         <SettingInput label="Test Recipient Phone" value={s("admin_phone")} onChange={v => updateSetting("admin_phone", v)} disabled={!isAdmin} />
-                        <div className="col-span-2 flex items-center gap-3">
+                        <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-3">
                           <button
                             onClick={() => handleTestAlert("sms")}
                             disabled={testingAlert === "sms" || !s("admin_phone")}
@@ -369,7 +369,7 @@ export default function Settings() {
                         <SettingInput label="From Email" type="email" value={s("email_from_address")} onChange={v => updateSetting("email_from_address", v)} disabled={!isAdmin} />
                         {/* Test email is sent to this address. */}
                         <SettingInput label="Test Recipient Email" type="email" value={s("admin_email")} onChange={v => updateSetting("admin_email", v)} disabled={!isAdmin} />
-                        <div className="flex items-end col-span-2">
+                        <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-end gap-3">
                           <button
                             onClick={() => handleTestAlert("email")}
                             disabled={testingAlert === "email" || !s("admin_email")}
@@ -379,7 +379,7 @@ export default function Settings() {
                             {testingAlert === "email" ? <RefreshCw size={14} className="animate-spin" /> : <Wifi size={14} />}
                             Send Test Email
                           </button>
-                          <p className="text-xs text-gray-400 ml-3">A test email goes to the Test Recipient Email above.</p>
+                          <p className="text-xs text-gray-400 sm:ml-3">A test email goes to the Test Recipient Email above.</p>
                         </div>
                       </div>
                     )}
@@ -415,7 +415,7 @@ export default function Settings() {
 
               {/* Security */}
               {activeGroup === "security" && (
-                <div className="p-6 space-y-6">
+                <div className="p-4 sm:p-6 space-y-6">
                   <SectionHeader title="Remote Staff Login Security" desc="Protect reception/staff access when someone opens the app outside the lodge Wi-Fi or approved static IP." />
 
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -508,7 +508,7 @@ One per line or comma-separated"
 
               {/* System */}
               {activeGroup === "system" && (
-                <div className="p-6 space-y-6">
+                <div className="p-4 sm:p-6 space-y-6">
                   <SectionHeader title="System Configuration" desc="Backup, security, and operational settings" />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <SettingInput label="Max Login Attempts" type="number" value={s("max_login_attempts")} onChange={v => updateSetting("max_login_attempts", v)} disabled={!isAdmin} />
@@ -792,7 +792,7 @@ function AIAgentSection({ s, bool, updateSetting, showSecrets, setShowSecrets, i
   })[provider] || "bg-gray-50 text-gray-600 border-gray-200";
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       <SectionHeader
         title="AI Agent"
         desc="Operational assistant that performs check-ins, lookups, room management, and more in plain English."

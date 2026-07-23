@@ -10,6 +10,17 @@ import {
   Calendar, Building2, Sparkles, ClipboardList, IndianRupee, Hotel
 } from 'lucide-react'
 
+// Keep the navigation permanently docked only on a genuinely desktop-sized,
+// fine-pointer device. 10–13 inch tablets frequently report 1024–1366 CSS
+// pixels in landscape (and Chrome's "Desktop site" can report even more), so
+// a width-only check incorrectly consumed a large part of the screen with the
+// sidebar. Tablets now use the full-width canvas and open the menu as a drawer.
+const DESKTOP_NAV_MEDIA = '(min-width: 1280px) and (hover: hover) and (pointer: fine)'
+
+function desktopNavMatches() {
+  return typeof window !== 'undefined' && window.matchMedia(DESKTOP_NAV_MEDIA).matches
+}
+
 const navGroups = [
   {
     key: 'frontdesk',
@@ -63,7 +74,7 @@ export default function Layout() {
   const { user, logout, isAdmin, can } = useAuth()
   const { settings } = useSettings()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 1024)
+  const [isDesktop, setIsDesktop] = useState(desktopNavMatches)
   const location = useLocation()
 
   const visibleGroups = useMemo(() => navGroups.map(group => ({
@@ -91,13 +102,21 @@ export default function Layout() {
   }, [activeGroupKey])
 
   useEffect(() => {
-    const handleResize = () => {
-      const desktop = window.innerWidth >= 1024
-      setIsDesktop(desktop)
-      if (!desktop) setSidebarOpen(false)
+    const media = window.matchMedia(DESKTOP_NAV_MEDIA)
+    const handleChange = (event) => {
+      setIsDesktop(event.matches)
+      // A docked desktop sidebar does not need separate drawer state.
+      if (event.matches) setSidebarOpen(false)
     }
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
+
+    handleChange(media)
+    if (media.addEventListener) media.addEventListener('change', handleChange)
+    else media.addListener(handleChange) // Safari 13 fallback
+
+    return () => {
+      if (media.removeEventListener) media.removeEventListener('change', handleChange)
+      else media.removeListener(handleChange)
+    }
   }, [])
 
   useEffect(() => {
@@ -123,14 +142,15 @@ export default function Layout() {
     <div className="app-shell-h flex h-[100dvh] overflow-hidden premium-app-bg min-w-0">
       {sidebarOpen && !isDesktop && (
         <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-md z-40 lg:hidden animate-fade-in"
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-md z-40 animate-fade-in"
           onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
         />
       )}
 
       <aside className={`
         ${showSidebar ? 'translate-x-0' : '-translate-x-full'}
-        ${isDesktop ? 'relative w-72' : 'fixed inset-y-0 left-0 w-[min(18rem,calc(100vw-2rem))] z-50'}
+        ${isDesktop ? 'relative w-64 2xl:w-72' : 'fixed inset-y-0 left-0 w-[min(18rem,calc(100vw-1rem))] z-50'}
         flex-shrink-0 bg-navy text-white flex flex-col transition-transform duration-300 shadow-2xl sidebar-premium
       `}>
         <div className="p-4 border-b border-white/10 min-h-[84px]">
@@ -153,7 +173,7 @@ export default function Layout() {
               </p>
             </div>
             {!isDesktop && (
-              <button onClick={() => setSidebarOpen(false)} className="text-white/50 hover:text-white lg:hidden rounded-lg p-1 hover:bg-white/10">
+              <button onClick={() => setSidebarOpen(false)} className="text-white/50 hover:text-white rounded-lg p-2 hover:bg-white/10" aria-label="Close navigation">
                 <X size={20} />
               </button>
             )}
@@ -227,16 +247,21 @@ export default function Layout() {
       </aside>
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        <header className="bg-white/80 backdrop-blur-xl border-b border-white/70 px-3 sm:px-4 py-3 flex items-center gap-3 sm:gap-4 shadow-sm sticky top-0 z-30">
-          <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="text-navy/60 hover:text-navy transition-colors flex-shrink-0 rounded-xl p-2 hover:bg-navy/5"
-          >
-            {sidebarOpen && isDesktop ? <X size={20} /> : <Menu size={20} />}
-          </button>
-          <div className="hidden md:block">
+        <header className="app-header bg-white/80 backdrop-blur-xl border-b border-white/70 px-3 sm:px-4 py-3 flex items-center gap-3 sm:gap-4 shadow-sm sticky top-0 z-30 min-w-0">
+          {!isDesktop && (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(open => !open)}
+              className="text-navy/60 hover:text-navy transition-colors flex-shrink-0 rounded-xl p-2 hover:bg-navy/5"
+              aria-label={sidebarOpen ? 'Close navigation' : 'Open navigation'}
+              aria-expanded={sidebarOpen}
+            >
+              {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          )}
+          <div className="hidden md:block min-w-0">
             <p className="text-[11px] uppercase tracking-[0.18em] text-slate-400 font-bold">Udumula’s Grand · Kottapakonda</p>
-            <p className="text-sm font-semibold text-navy">Temple-stay lodge command center</p>
+            <p className="text-sm font-semibold text-navy truncate">Temple-stay lodge command center</p>
           </div>
           <div className="flex-1" />
           <ISTClock variant="light" showDate={false} className="hidden sm:block" />
@@ -245,7 +270,7 @@ export default function Layout() {
           </span>
         </header>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 lg:p-6 min-w-0">
+        <main className="app-main flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-5 xl:p-6 min-w-0">
           <div key={location.pathname} className="page-enter min-w-0 max-w-full">
             <Outlet />
           </div>

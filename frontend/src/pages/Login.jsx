@@ -101,7 +101,7 @@ export default function Login() {
       </div>
 
       <div className="relative w-full max-w-md">
-        <div className="bg-white/10 backdrop-blur-md rounded-2xl p-8 shadow-2xl border border-white/20">
+        <div className="bg-white/10 backdrop-blur-md rounded-2xl p-5 sm:p-8 shadow-2xl border border-white/20">
           <div className="text-center mb-8">
             <img
               src={logoSrc}

@@ -166,7 +166,7 @@ export default function Bookings() {
       ) : (
         <>
           {/* Mobile Card View */}
-          <div className="md:hidden space-y-3">
+          <div className="xl:hidden space-y-3">
             {bookings.map(b => (
               <div key={b.booking_id} onClick={() => setSelected(b)} 
                    className="bg-white rounded-xl p-4 border border-gray-100 shadow-sm active:bg-gray-50">
@@ -202,7 +202,7 @@ export default function Bookings() {
           </div>
 
           {/* Desktop Table View */}
-          <div className="hidden md:block card overflow-x-auto p-0">
+          <div className="hidden xl:block card overflow-x-auto p-0">
             <table className="data-table">
               <thead>
                 <tr>

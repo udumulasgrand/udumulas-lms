@@ -3,15 +3,24 @@
 @tailwind utilities;
 
 @layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
   html {
     min-width: 320px;
+    width: 100%;
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   body {
     font-family: 'DM Sans', sans-serif;
     background-color: #FDF8EE;
     color: #1B2A4A;
     overflow-x: hidden;
+    width: 100%;
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
   }
   #root {
     /* 100vh fallback FIRST: older tablet/mobile browsers (Safari < 15.4,
@@ -32,6 +41,13 @@
   }
   input, select, textarea, button {
     max-width: 100%;
+    min-width: 0;
+  }
+  /* Flex/grid children default to min-width:auto, which lets long labels,
+     email addresses, tables, and date inputs force tablet pages wider than
+     the viewport. Keep application content shrinkable by default. */
+  #root, main, section, article, form, fieldset, header, footer, nav, aside, div {
+    min-width: 0;
   }
   h1, h2, h3 {
     font-family: 'Playfair Display', serif;
@@ -40,25 +56,25 @@
 
 @layer components {
   .btn-primary {
-    @apply bg-navy text-white px-4 py-2 rounded-lg font-semibold hover:bg-navy-light transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex min-h-11 items-center justify-center bg-navy text-white px-4 py-2 rounded-lg font-semibold hover:bg-navy-light transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-gold {
-    @apply bg-gold text-white px-4 py-2 rounded-lg font-semibold hover:bg-gold-dark transition-all duration-200;
+    @apply inline-flex min-h-11 items-center justify-center bg-gold text-white px-4 py-2 rounded-lg font-semibold hover:bg-gold-dark transition-all duration-200;
   }
   .btn-outline {
-    @apply border-2 border-navy text-navy px-4 py-2 rounded-lg font-semibold hover:bg-navy hover:text-white transition-all duration-200;
+    @apply inline-flex min-h-11 items-center justify-center border-2 border-navy text-navy px-4 py-2 rounded-lg font-semibold hover:bg-navy hover:text-white transition-all duration-200;
   }
   .btn-danger {
-    @apply bg-red-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-red-700 transition-all duration-200;
+    @apply inline-flex min-h-11 items-center justify-center bg-red-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-red-700 transition-all duration-200;
   }
   .card {
-    @apply bg-white rounded-xl shadow-sm border border-gray-100 p-6;
+    @apply bg-white rounded-xl shadow-sm border border-gray-100 p-4 sm:p-5 xl:p-6 min-w-0;
   }
   .input-field {
-    @apply w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-navy/30 focus:border-navy transition-all;
+    @apply w-full min-h-11 border border-gray-300 rounded-lg px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-navy/30 focus:border-navy transition-all;
   }
   .inp {
-    @apply w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-navy/30 focus:border-navy transition-all;
+    @apply w-full min-h-11 px-3 py-2 border border-gray-200 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-navy/30 focus:border-navy transition-all;
   }
   .label {
     @apply block text-xs font-medium text-gray-600 mb-1;
@@ -95,7 +111,9 @@
 .data-table tr:hover td { @apply bg-amber-50; }
 
 .table-responsive {
-  @apply overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0;
+  @apply w-full max-w-full overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -112,10 +130,10 @@
 }
 
 .responsive-toolbar {
-  @apply flex flex-col sm:flex-row sm:items-center gap-3;
+  @apply flex flex-col md:flex-row md:items-center gap-3 min-w-0;
 }
 .responsive-actions {
-  @apply flex flex-col xs:flex-row gap-2 xs:items-center;
+  @apply flex flex-col xs:flex-row flex-wrap gap-2 xs:items-center min-w-0;
 }
 .responsive-actions > button,
 .responsive-actions > a {
@@ -128,7 +146,7 @@
   @apply grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4;
 }
 .responsive-kpi-grid {
-  @apply grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4;
+  @apply grid grid-cols-1 xs:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4;
 }
 .chart-panel {
   @apply min-w-0 overflow-hidden;
@@ -177,18 +195,19 @@
   /* In a scrollable flex backdrop, auto margins keep the box centered when it
      fits AND keep both ends reachable when it doesn't. */
   margin: auto;
+  isolation: isolate;
   box-shadow: 0 28px 90px rgba(2, 6, 23, 0.34), 0 10px 30px rgba(201, 168, 76, 0.10);
 }
 .modal-box-sm { max-width: min(100%, 24rem); }
 .modal-box-md { max-width: min(100%, 36rem); }
 .modal-box-lg { max-width: min(100%, 64rem); }
-.modal-box-xl { max-width: min(100%, 80rem); }
+.modal-box-xl { max-width: min(100%, 72rem); }
 .modal-header { @apply flex items-start justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 border-b border-white/10 shrink-0 min-w-0; }
 .modal-header > div { @apply min-w-0; }
 /* min-height:0 is REQUIRED for a flex child to be allowed to shrink below its
    content size and therefore scroll. Without it, a tall modal body pushes the
    box past the viewport and content overlaps instead of scrolling. */
-.modal-body { @apply flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-7 sm:py-6 min-w-0; min-height: 0; -webkit-overflow-scrolling: touch; }
+.modal-body { @apply flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 sm:px-6 sm:py-5 xl:px-7 xl:py-6 min-w-0; min-height: 0; -webkit-overflow-scrolling: touch; }
 .modal-footer { @apply shrink-0 px-4 py-4 sm:px-7 bg-white/95 backdrop-blur border-t border-slate-100 flex flex-col sm:flex-row gap-3; }
 .modal-footer > button, .modal-footer > a { @apply w-full sm:w-auto justify-center; }
 .modal-close-btn { @apply inline-flex items-center justify-center rounded-full p-2 transition-colors hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-gold/70 shrink-0; }
@@ -235,6 +254,11 @@
   input[type="date"], input[type="datetime-local"], input[type="time"],
   select, textarea {
     font-size: 16px;
+    min-height: 44px;
+  }
+
+  button, [role="button"] {
+    min-height: 44px;
   }
 
   /* Hover-lift animations make cards jump under the finger on touch. */
@@ -249,10 +273,78 @@
   height: 100dvh;
 }
 
+.app-header {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+.app-main {
+  scrollbar-gutter: stable;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.customer-workspace {
+  height: calc(100vh - 5rem);
+  height: calc(100dvh - 5rem);
+}
+
+@media (max-width: 639px) {
+  .customer-workspace {
+    height: calc(100vh - 4.5rem);
+    height: calc(100dvh - 4.5rem);
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .modal-backdrop {
+    padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  }
+  .modal-box {
+    width: min(100%, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+  }
+  .data-table th,
+  .data-table td {
+    padding-left: 0.875rem;
+    padding-right: 0.875rem;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .modal-backdrop,
+  .app-header,
+  .premium-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .app-header { background-color: rgba(255, 255, 255, 0.97); }
+}
+
 /* Thin scrollbar used by several scroll panels (was referenced but undefined) */
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: #C9A84C; border-radius: 3px; }
 .custom-scrollbar { scrollbar-width: thin; }
+
+
+/* Tablet landscape: preserve touch-friendly spacing and avoid desktop-density
+   layouts even when browsers report a wide CSS viewport. */
+@media (min-width: 768px) and (max-width: 1279px) and ((hover: none) or (pointer: coarse)) {
+  .app-main { padding-left: 1rem; padding-right: 1rem; }
+  .premium-card, .card, .kpi-card { border-radius: 1rem; }
+  .responsive-toolbar { align-items: stretch; }
+  .responsive-actions > button,
+  .responsive-actions > a { min-height: 44px; }
+}
+
+/* Very small browser windows and embedded webviews. */
+@media (max-width: 359px) {
+  html, body { min-width: 0; }
+  .modal-backdrop { padding: 0.25rem; }
+  .modal-box { width: calc(100vw - 0.5rem); max-height: calc(100dvh - 0.5rem); }
+  .app-main { padding-left: 0.5rem; padding-right: 0.5rem; }
+}
 
 /* Print styles */
 @media print {

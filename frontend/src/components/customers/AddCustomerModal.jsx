@@ -179,7 +179,7 @@ export default function AddCustomerModal({ onClose, onSuccess }) {
               {errors.id_number && <p className="text-red-500 text-[10px] mt-1">{errors.id_number}</p>}
             </div>
 
-            <div className="col-span-2">
+            <div className="md:col-span-2">
               <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Address</label>
               <div className="relative mt-1">
                 <MapPin size={14} className="absolute left-3 top-3 text-gray-400" />

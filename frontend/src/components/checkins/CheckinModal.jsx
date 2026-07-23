@@ -968,7 +968,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
               </select>
             </div>
             {paymentTarget && (
-              <div className="col-span-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="xs:col-span-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <span><strong>{paymentLabel(form.payment_mode)}</strong> collection target</span>
                 <span className="font-mono font-bold bg-white/70 rounded-lg px-2 py-1">{paymentTarget}</span>
               </div>
@@ -989,7 +989,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
                 onChange={e => setForm({ ...form, expected_checkout: e.target.value })} />
               {errors.expected_checkout && <p className="text-red-500 text-xs mt-1">{errors.expected_checkout}</p>}
             </div>
-            <div className="col-span-2">
+            <div className="xs:col-span-2">
               {form.expected_checkout && form.checkin_datetime && !errors.expected_checkout && !errors.checkin_datetime && (
                 <p className="text-[10px] text-navy font-bold uppercase">
                   Duration: {computedNights} night{computedNights !== 1 ? 's' : ''}
@@ -1146,7 +1146,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
                   ₹{totalDeposit.toLocaleString('en-IN')} <span className="text-gray-400 font-normal">({paymentLabel(form.payment_mode)})</span>
                 </p>
               </div>
-              <div className="col-span-2 rounded-xl bg-amber-50 border border-amber-200 p-4">
+              <div className="xs:col-span-2 rounded-xl bg-amber-50 border border-amber-200 p-4">
                 <div className="flex justify-between text-sm">
                   <span className="text-amber-700">Stay amount</span>
                   <span className="font-semibold text-amber-900">₹{totalEstimate.toLocaleString('en-IN')}</span>
@@ -1169,7 +1169,7 @@ export default function CheckinModal({ room, customer: initialCustomer, bookingP
                 )}
               </div>
               {linkedBooking && linkedBooking.advance_amount > 0 && (
-                <div className="col-span-2">
+                <div className="xs:col-span-2">
                   <p className="text-xs text-gray-500">Advance already paid (credited at checkout)</p>
                   <p className="text-sm font-semibold text-green-700">
                     − ₹{Number(linkedBooking.advance_amount).toLocaleString('en-IN')}
